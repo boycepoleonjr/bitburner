@@ -202,11 +202,11 @@ test("liveCoverage: windows, minN gate, both alert directions, version filter, b
 });
 
 // ---------- agent/predictor.txt wiring (fake page: window + bb) ----------
-function page({ settings = {}, predcal = SRC, cal = null, log = "" } = {}) {
+function page({ settings = {}, predcal = SRC, cal = null, log = "", tele: teleExtra = null } = {}) {
   const files = { "/data/settings.txt": JSON.stringify({ version: 1, rev: 1, values: settings }), "lib/predcal.js": predcal, "/data/pred2.txt": log };
   if (cal) files["/data/pred-calib.txt"] = JSON.stringify(cal);
   const t0 = Date.now() - 60 * 6e4, tele = [];
-  for (let i = 0; i <= 60; i++) tele.push(JSON.stringify({ t: t0 + i * 6e4, lastAug: t0 - 3.6e6, money: 1e6, income: 0, exp: { hacking: 1e4 }, lvl: { hacking: 100 }, rep: { X: 1000 + 50 * i }, work: { type: "FACTION", name: "X" } }));
+  for (let i = 0; i <= 60; i++) tele.push(JSON.stringify({ t: t0 + i * 6e4, lastAug: t0 - 3.6e6, money: 1e6, income: 0, exp: { hacking: 1e4 }, lvl: { hacking: 100 }, rep: { X: 1000 + 50 * i }, work: { type: "FACTION", name: "X" }, ...(teleExtra ? teleExtra(i) : {}) }));
   files["/data/telemetry.txt"] = tele.join("\n");
   const g = { files, window: {} };
   g.bb = { read: (f) => files[f] ?? files[f.replace(/^\//, "")] ?? files["/" + f] ?? "", write: (f, d, m) => { files[f] = m === "w" ? d : (files[f] || "") + d; } };
@@ -310,6 +310,50 @@ test("checkin-lib forwards predictor attention and shows the active version in t
   const src = fs.readFileSync(path.join(GAME, "agent/checkin-lib.txt"), "utf8");
   assert.ok(src.includes("for (const f of nx.attention || []) out.attention.push(f);"));
   assert.ok(src.includes('"v3→v2 fallback · "') && src.includes("scored by v3"));
+});
+
+// ---------- prediction context (ctx) in pred2.txt records: logged for offline analysis, no behavior change ----------
+const fullTele = (i) => ({ homeRam: 2048, net: { max: 65536, used: 1000 }, income: 123456.789, lvl: { hacking: 1500 } });
+test("predictor.txt logs ctx (home/net RAM, income, rep rate, hacking level) with each prediction", () => {
+  const g = page({ cal: goodCal(), tele: fullTele });
+  g.window.__pred2.predict({ kind: "rep", faction: "X", target: 6000 });
+  const c = lastP(g).ctx;
+  assert.equal(c.homeRam, 2048); assert.equal(c.netRam, 65536); assert.equal(c.income, 123500); assert.equal(c.hack, 1500);
+  assert.ok(Math.abs(c.repRate - 50 / 60) < 1e-3, "rep/s over the last 15 min of the spec's faction"); // +50 rep per minute
+});
+test("ctx: missing telemetry fields log null, never throw", () => {
+  const g = page({ cal: goodCal(), tele: () => ({ homeRam: "x", net: null, income: NaN, lvl: {} }) });
+  const p = g.window.__pred2.predict({ kind: "rep", faction: "X", target: 6000 });
+  assert.ok(p.eta);
+  const c = lastP(g).ctx;
+  assert.deepEqual([c.homeRam, c.netRam, c.income, c.hack], [null, null, null, null]);
+  assert.ok(c.repRate > 0, "rep history is present, so the rate is still logged");
+});
+test("ctx: rep rate follows the worked faction for non-rep specs, null without faction work or rep history", () => {
+  const spec = { kind: "level", skill: "hacking", target: 101 };
+  const exp = (i) => ({ exp: { hacking: 1e4 + 10 * i } });
+  const worked = page({ tele: exp }); worked.window.__pred2.predict(spec);
+  assert.ok(Math.abs(lastP(worked).ctx.repRate - 50 / 60) < 1e-3);
+  const crime = page({ tele: (i) => ({ ...exp(i), work: { type: "CRIME", name: "Mug" } }) }); crime.window.__pred2.predict(spec);
+  assert.equal(lastP(crime).ctx.repRate, null);
+  const unknown = page({ tele: fullTele }); unknown.window.__pred2.predict({ kind: "rep", faction: "Nobody", target: 6000 });
+  assert.equal(unknown.files["/data/pred2.txt"], "", "no rep history for that faction: no prediction, nothing logged");
+});
+test("ctx changes no answer: same durations and model in v2 and v3, and replay ignores it", () => {
+  const spec = { kind: "rep", faction: "X", target: 6000 };
+  for (const settings of [{}, { "predictor.version": "v3" }]) {
+    const a = page({ settings, cal: goodCal(), tele: () => ({ homeRam: null }) }).window.__pred2.predict(spec, { log: false });
+    const b = page({ settings, cal: goodCal(), tele: fullTele }).window.__pred2.predict(spec, { log: false });
+    for (const k of ["eta", "lo", "hi", "v2eta", "v2lo", "v2hi"]) if (a[k] != null || b[k] != null) assert.ok(Math.abs((b[k] - b.made) - (a[k] - a.made)) <= 1, k);
+    for (const k of ["model", "bucket", "v"]) assert.equal(b[k], a[k], k);
+    assert.deepEqual(b.preds, a.preds);
+  }
+  const recs = synth({ n: 200, seed: 3 }).map((x) => ({ type: "p", id: x.id, made: x.made, lastAug: x.lastAug, spec: { kind: x.kind }, preds: x.preds, bucket: x.bucket }));
+  const res = synth({ n: 200, seed: 3 }).map((x) => ({ type: "r", id: x.id, at: x.knownAt, actual: x.made + x.actualMs }));
+  const txt = (withCtx) => [...recs.map((r) => (withCtx ? { ...r, ctx: { homeRam: 1024, netRam: 4096, income: 1e6, repRate: 2.5, hack: 900 } } : r)), ...res].map((o) => JSON.stringify(o)).join("\n");
+  const ra = PC.replay(PC.samplesFromLog(txt(false))), rb = PC.replay(PC.samplesFromLog(txt(true)));
+  assert.equal(ra.scored.length, 200);
+  assert.deepEqual(rb.scored.map((x) => x.p && [x.p.d, x.p.lo, x.p.hi]), ra.scored.map((x) => x.p && [x.p.d, x.p.lo, x.p.hi]));
 });
 
 let failed = 0;
