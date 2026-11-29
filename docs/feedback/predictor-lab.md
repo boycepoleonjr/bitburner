@@ -454,3 +454,42 @@ asked for ("update `DEFAULTS` only through the tuning split"). It still needs it
 made after this snapshot (2026-11-27 13:01 UTC) as the held-out half, before any default changes.
 Next backlog item: (e) quantile regression on features with conformal correction. A retune of `DEFAULTS` and a
 money-only phase band each deserve their own pre-registration.
+
+---
+
+## Run 2026-11-29 — experiment (e): quantile regression on features, with conformal correction
+
+Data: snapshot 2026-11-29 ~13:05 UTC (BN11, install #181; BN3 ended with the Red Pill install at 2026-11-29 10:07 UTC).
+`pred2.txt` tail (2 MB cap): 3,619 predictions (first 2026-11-15 10:17 UTC, last 2026-11-29 10:28 UTC), 2,148 resolved,
+1,469 voided by an install, 2 open, 21 install cycles; `install-log.txt` 180 installs (3 since the last run). New since the
+2026-11-27 run (resolved at or after 2026-11-27 13:10 UTC): 242 resolved outcomes (195 made after it, 4 cycles).
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: v3's band is a per-cell constant offset around the point (kind x bucket quantiles of the honest residual),
+  so it cannot follow conditions that vary inside a cell. The misses are one-sided and depend on where a prediction sits
+  (early-cycle long horizons land early; model disagreement marks unstable regimes). A linear quantile regression of the
+  honest residual r = ln(actual / v3 point) on per-prediction features, fitted per kind at the 10% and 90% levels and then
+  conformalized per edge (honest scores r - q(x), the same ACI levels and kind x bucket shrinkage as v3), gives a band
+  whose width and skew follow the features, and lowers the interval score.
+- Features (all in the prediction record, so the in-game predictor can compute them with no new ns calls): bucket
+  indicators, log horizon ln(v3 point in hours), cycle phase ln(1 + hours since install), base-model dispersion (sd of ln
+  predictions), number of base models, ln(v3 point / model median), ln(v2 point / model median). The backlog also names
+  RAM, income rate, rep rate and hacking level: `pred2.txt` does not log them, so they cannot be tested without a logging
+  change in agent/predictor.txt (a follow-up, not part of this run). "basic" = bucket indicators + log horizon + phase;
+  "full" = all of the above.
+- Candidate (a layer on top of v3, pure JS): per kind, refit quantile regression (Hunter-Lange MM, ridge 1e-3) at levels
+  0.1 / 0.5 / 0.9 on the last W outcomes known before the prediction, every 25 new outcomes of that kind; needs >= 60
+  outcomes of the kind, else v3's band. Edges: lo = point x exp(q10(x) + Q_{a_lo}(r - q10(x))), hi = point x exp(q90(x) +
+  Q_{1-a_hi}(r - q90(x))), conformal quantiles over the last 400 honest scores of the kind x bucket, shrunk toward the kind
+  by n / (n + 30), per-edge ACI with gamma 0.1 (same as `DEFAULTS`). `pointShift`: point x exp(q50(x)) (else v3's point).
+- Grid (tuning half only, 8 configs): W in {600, 2000} x features in {basic, full} x pointShift in {off, on}. Choose the
+  lowest `objective()` of scripts/predictor-backtest.js (interval score + 10 x coverage distance beyond 0.02) on the
+  tuning half. That one config is scored on the held-out half once, whatever its tuning rank against v3.
+- Windows: tuning = predictions made before the snapshot's median `made` (2026-11-21 21:11 UTC; 1,012 resolved);
+  held-out = made at or after it (1,136 resolved, 12 install cycles, 676 voided). Rolling-origin replay over the whole
+  snapshot (no look-ahead). The held-out half overlaps windows earlier lab runs scored (with other candidates), so the
+  rows made after 2026-11-27 13:10 UTC (195, never seen by any lab run) are reported separately.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate - v3 with a 95% block bootstrap over
+  install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage, censored definite
+  misses, replay time.
+- Acceptance: the standing rule above. Caveat stated in advance: 12 held-out cycles, so the CI will be wide.
