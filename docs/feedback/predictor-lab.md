@@ -493,3 +493,73 @@ Data: snapshot 2026-11-29 ~13:05 UTC (BN11, install #181; BN3 ended with the Red
   install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage, censored definite
   misses, replay time.
 - Acceptance: the standing rule above. Caveat stated in advance: 12 held-out cycles, so the CI will be wide.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-11-29 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS | v2 median log err | v3 median log err | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made ≥ 11-21 21:11) | 1,136 | 12 | 0.610 [0.47, 0.73] | 0.721 [0.61, 0.82] | 2.87 | 2.97 | 0.115 | 0.089 | +0.10 [−0.41, +0.44] |
+| new since the 11-27 run (made ≥ 11-27 13:10) | 195 | 4 | 0.785 [0.70, 0.96] | 0.821 [0.73, 0.94] | 2.16 | 1.76 | 0.040 | 0.030 | −0.41 [−0.79, −0.28] |
+| 11-27 run's held-out window (made ≥ 11-21 00:26) | 1,323 | 12 | 0.627 [0.51, 0.73] | 0.741 [0.64, 0.83] | 2.69 | 2.79 | 0.118 | 0.101 | +0.09 [−0.33, +0.39] |
+| whole snapshot | 2,148 | 21 | 0.622 [0.53, 0.69] | 0.737 [0.66, 0.80] | 3.07 | 3.06 | 0.136 | 0.120 | −0.02 [−0.40, +0.24] |
+
+Same window as the 2026-11-27 log (made ≥ 11-21 00:26): v3 coverage 0.748 → 0.741, interval score 2.86 → 2.79, median
+log error 0.131 → 0.101. Held-out v3 cells with n >= 30 outside 70-90%: money >3h 0.569 (n 211; early 20% / late 23%),
+money 1-3h 0.603 (n 78), money 20-60m 0.692 (n 39), rep >3h 0.688 (n 429; early 25% / late 6%). Censored definite misses,
+held-out: v2 10.5%, v3 6.4%. Live (pred-calib liveCoverage, last 50, 2026-11-29 12:39 UTC): money >3h 0.44, rep 1-3h 0.94,
+rep >3h 0.98, all three flagged; v3 has not fallen back to v2. Replay of 3,619 predictions: 0.9-1.0 s.
+`node scripts/predictor-backtest.js` (its own 144-point grid, tuning half only) again picks `gamma 0, dedup 1` (tau 0.3):
+held-out IS 2.33, coverage 0.852 [0.77, 0.91], median log error 0.089. Second snapshot in a row where the tuning-half
+retune beats shipped `DEFAULTS` held-out (2026-11-27: IS −12.5%; now −21.5%).
+
+### Result
+Tuning half (objective; v3 3.423, coverage 0.755, IS 3.173): every config scored 4.38-4.42 (coverage 0.661-0.665, IS
+3.23). W 600 and W 2000 gave identical tuning scores (no kind had more than 600 outcomes before the cut), and
+`pointShift` does not change the band. Chosen by the rule: `W 600, features basic, pointShift off`. It ranked 28% worse
+than v3 on the tuning half and was scored on the held-out half once.
+
+| held-out (made ≥ 11-21 21:11) | v3 | QR + conformal (W 600, basic) | change |
+|---|---|---|---|
+| interval score | 2.968 | 2.270 | −23.5%, paired CI [−1.572, −0.118] (12 cycles) |
+| coverage | 0.721 | 0.732 [0.62, 0.84] | +0.011 toward 80% |
+| early / late | 0.176 / 0.103 | 0.118 / 0.150 | more late misses |
+| median log err, every bucket (as pre-registered: v3's point) | — | — | unchanged |
+| median log err, as first run (point clamped into the band) | — | — | money 20-60m +27% (n 39), rep 1-3h +14% (n 179): fails the 10% rule |
+| rep >3h (n 429): coverage, IS | 0.688, 3.43 | 0.758, 2.10 | −39% IS, toward 80% |
+| money >3h (n 211): coverage, IS | 0.569, 4.29 | 0.597, 3.22 | −25% IS |
+| money 1-3h (n 78): coverage, IS | 0.603, 4.33 | 0.667, 3.92 | −10% IS |
+| money 20-60m (n 39): coverage, IS | 0.692, 4.22 | 0.692, 4.77 | +13% IS |
+| rep 1-3h (n 179): coverage, IS | 0.899, 0.26 | 0.788, 0.63 | +142% IS, toward 80% |
+| rep 20-60m (n 89): coverage, IS | 0.899, 0.48 | 0.787, 0.67 | +39% IS, toward 80% |
+| censored definite misses | 6.4% | 11.2% | worse (band ends before the install more often) |
+| new rows (made ≥ 11-27 13:10): coverage, IS | 0.821, 1.755 | 0.651, 1.702 | −3.0%, paired CI [−0.243, +0.413] (4 cycles); coverage away from 80% |
+| replay time | 0.9-1.0 s | +0.8-0.85 s on top of v3 | about double (3 QR fits per kind every 25 outcomes) |
+
+Verdict: **not accepted this run (inconclusive).** As pre-registered (band from QR + conformal, v3's point kept), the
+held-out half meets the score parts of the standing rule: interval score −23.5% with a CI that excludes 0, point error
+unchanged, overall coverage toward 80%. It is not shipped, for four reasons:
+1. Forking path. The code first scored had an unregistered step that clamped the point into the new band. That
+   variant fails the 10% point rule (money 20-60m +27%, rep 1-3h +14%). The clamp-free variant matches the
+   pre-registration text, but it was only scored after the held-out results were known.
+2. The tuning half ranked the candidate 28% worse than v3 (coverage 0.66). Selection and held-out disagree in sign.
+   Earlier tuning gains reversed out of sample (experiments a, b); here a tuning loss reversed. Either way, one window
+   is not enough evidence.
+3. Censored definite misses rose from 6.4% to 11.2%: the narrower long bands end before the install more often.
+4. On the newest rows (4 cycles, including the BN3 → BN11 switch) coverage fell from 0.82 to 0.65.
+Calibration time about doubles. That is borderline for "about the same", but the cost is page CPU, not game RAM.
+
+Learned: a feature-dependent band, a linear function of horizon and cycle phase per kind, takes most of v3's excess
+width out of rep >3h and money >3h (IS −39% and −25%). It gives back width in short rep cells, where v3 over-covers
+(0.90 → 0.79). That is the shape the owner's complaint asks for. But the band starts cold: the QR needs 60 outcomes per
+kind and the conformal scores need honest history. That probably explains the tuning-half coverage of 0.66, and it
+matters at every BitNode switch. RAM, income, rep rate and hacking level are not logged in `pred2.txt`. Logging them is
+a prerequisite for the full version of (e).
+
+### Confirmation pre-registered for the next run (frozen, no re-tuning)
+- Candidate: exactly `W 600, features basic, pointShift off`, no point clamp (v3's point), refit every 25 outcomes,
+  minimum 60 outcomes per kind, conformal window 400, shrink K 30, ACI gamma 0.1.
+- Held-out: only predictions made after this snapshot's last prediction (2026-11-29 10:28 UTC); the replay still warms
+  up on the full snapshot (rolling origin). Run it once at least 150 such outcomes have resolved.
+- Accept if the standing rule holds on those rows, and censored definite misses do not rise by more than 2 points.
+  If it holds: implement behind a new setting value (default unchanged) and open the PR then.
+- Separately, the tuning-half retune of `DEFAULTS` (`gamma 0, dedup 1`), which won held-out on two snapshots in a row,
+  still needs its own pre-registration on the same fresh rows.
