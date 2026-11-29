@@ -14,6 +14,16 @@ docs/specs/predictor-v3.md hold (pure predcal.js, no new ns calls, calibration t
 PR policy (owner, 2026-11-24): every run opens its own non-draft PR for its log entry, any day of the week, changing
 only this file. This replaces "Mondays only" in the routine prompt. Never leave a lab branch without a PR.
 
+Queue ahead of the backlog (owner, 2026-11-29). Before the next untried backlog item, a run takes the first item
+below whose data condition is met, one per run as usual:
+1. Retune of `DEFAULTS` (`gamma 0, dedup 1`, the grid point the backtest's tuning half picked on the 2026-11-27 and
+   2026-11-29 snapshots). Pre-register it with the config frozen as it stands. Held-out = only predictions made after
+   2026-11-29 10:28 UTC, once at least 150 of them have resolved. Standing rule applies.
+2. Confirmation of experiment (e) as frozen in the 2026-11-29 entry, on the same fresh rows.
+The two may share the same held-out rows, because neither is tuned on them.
+Logged prediction context (`ctx`: homeRam, netRam, income, repRate, hack) arrives with PR #69 once it is merged and
+pushed. Records made before then have no `ctx`.
+
 ## Snapshot limits (read before comparing runs)
 `/api/ro/read` returns at most the last 2,000,000 bytes of `data/pred2.txt`, so a lab snapshot starts later than the
 v3 PR's full-file snapshot (first prediction 2026-09-27). Lab numbers are recomputed on the lab snapshot for both the
