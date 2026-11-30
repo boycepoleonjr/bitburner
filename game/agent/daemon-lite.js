@@ -100,6 +100,18 @@ export function trackStuck(since, ratios, now) {
 }
 /** Starved only: funded (not stuck) targets first, stuck ones last, rank order otherwise kept. Exported for tests. */
 export const orderStarved = (ranked, stuck, starved) => (starved && stuck.length ? [...ranked.filter((h) => !stuck.includes(h)), ...ranked.filter((h) => stuck.includes(h))] : ranked);
+/** Thread plan for one target in one loop pass (pure; main() applies it). `G`/`H` are the wanted grow/hack threads before
+ * scaling to what exists (`total` = free threads + this target's in-flight ones), `inf` the in-flight threads of this target.
+ * `launches` is the order main() uses and is the same in every mode: weaken first (it covers the grow's security), then HACK,
+ * then grow. Grow used to come before hack when not starved; with 200+ threads the full-size grow (~1.7x regrow) took every
+ * free thread and a target at max money never got a hack thread (BN11, 229 threads: grow 211, hack 0, no income). Exported for tests. */
+export function planTarget({ starved, total, inf, sec, min, G, H }) {
+  const scale = Math.min(1, total / Math.max(1, G + H + Math.ceil((sec - min) / 0.05) + 1));
+  G = Math.ceil(G * scale); H = starved && H > 0 ? Math.max(1, Math.floor(H * scale)) : Math.floor(H * scale);
+  let Wd = Math.ceil((sec - min) / 0.05) + Math.ceil(G * 0.08 + H * 0.04);
+  if (starved) { Wd = Math.min(Wd, Math.max(1, Math.floor(total / 3))); G = Math.min(G, Math.max(0, total - Wd - H)); } // starved: split the few threads instead of letting weaken eat them all
+  return { G, H, Wd, launches: [["weaken", Wd - inf.weaken], ["hack", H - inf.hack], ["grow", G - inf.grow]] };
+}
 /** Spare threads for XP weaken: 25% of all threads, or all that are left while starved with a stuck target (nothing
  * productive can use them). `used` = XP threads already running. Exported for tests. */
 export const spareXp = ({ cap, all0, used, escaping }) => Math.min(cap, Math.floor(all0 * (escaping ? 1 : 0.25)) - used);
@@ -336,10 +348,9 @@ export async function main(ns) {
           // starved bootstrap (few threads): grow-to-90% alone never pays; hack a little once there is >=5% of max to steal
           if (starved && mon >= mx * 0.05 && sec <= min + 2) { const hf = ns.hackAnalyze(T); H = hf > 0 ? Math.max(1, Math.min(Math.ceil(0.4 / hf), Math.ceil(total / 2))) : 0; }
         } else if (mon >= mx * 0.9 && sec <= min + 2) { const hf = ns.hackAnalyze(T); H = hf > 0 ? Math.max(1, Math.ceil(0.4 / hf)) : 0; G = Math.ceil(ns.growthAnalyze(T, 1.7)); }
-        const scale = Math.min(1, total / Math.max(1, G + H + Math.ceil((sec - min) / 0.05) + 1)); G = Math.ceil(G * scale); H = starved && H > 0 ? Math.max(1, Math.floor(H * scale)) : Math.floor(H * scale);
-        let Wd = Math.ceil((sec - min) / 0.05) + Math.ceil(G * 0.08 + H * 0.04);
-        if (starved) { Wd = Math.min(Wd, Math.max(1, Math.floor(total / 3))); G = Math.min(G, Math.max(0, total - Wd - H)); } // starved: split the few threads instead of letting weaken eat them all
-        launch(T, "weaken", Wd - inf.weaken); if (starved) launch(T, "hack", H - inf.hack); launch(T, "grow", G - inf.grow); if (!starved) launch(T, "hack", H - inf.hack);
+        const plan = planTarget({ starved, total, inf, sec, min, G, H });
+        G = plan.G; H = plan.H; const Wd = plan.Wd;
+        for (const [kind, n] of plan.launches) launch(T, kind, n);
         dbg.targets.push({ T, G, H, Wd, sec: +sec.toFixed(2), m: +(mon / mx).toFixed(2) });
       }
       if (target) {

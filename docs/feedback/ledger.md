@@ -205,3 +205,19 @@ proposed_fix: "Applied in this change: setting node.fallback (recommend|stop, de
 owner_decision: "Live 2026-11-13: #49 deployed, lib files pushed, autopilot restarted (RAM 76.35 unchanged), node.fallback=stop set (settings rev 7), node.order set to [2,3,11,6,7] (rev 8). Follow-up (BN12/BN15, per-node targets, early warning, BN8/BN9 readiness specs) is in progress under F-003."
 status: closed
 ```
+
+```yaml
+id: F-012
+title: "daemon-lite grows with every thread and never hacks once it has 200 or more threads"
+found: 2026-11-30
+severity: HIGH
+evidence: "BN11 2026-11-30 17:15-17:41Z: 229 threads, phantasy 6M of 6M at min security, ps shows grow.js 211 and weaken.js 18 and no hack.js, player money $11,390.17 unchanged for 26 min, hack 215 to 216, stage saving for singRam; game/agent/daemon-lite.js launched weaken, grow, hack in that order when not starved (all0 >= 200)"
+root_cause: "Not-starved branch launched grow before hack; the full-size grow (1.7x regrow) took every free thread, so hack got 0 and the target stayed full while income was zero. The starved branch already launched hack first."
+signal: "daemon-lite-status dbg shows a target at 90% or more of max money with H greater than 0 while no workers/hack.js threads run, or player money flat for 30 min in a farming stage"
+detector: test
+recorded_in: "test/daemon-lite.js (live numbers and a 2,880-case grid against the old formulas); data/daemon-lite-status.txt dbg.targets for the live check; the stall flags from #71 need 3 h of history"
+consumer: "CI; supervisor routine (reads daemon-lite-status and money slope during bootstrap)"
+proposed_fix: "Applied in this change: game/agent/daemon-lite.js planTarget launches weaken, hack, grow in every mode (docs/specs/daemon-lite-hack-first.md). After merge and deploy: bb push agent/daemon-lite.js and restart daemon-lite."
+owner_decision: "Approved 2026-11-30 (Aside, Boyce approved): open the fix PR; no one-off nudge to the live game; re-check hack level and money once after about 2 h."
+status: in-progress
+```
