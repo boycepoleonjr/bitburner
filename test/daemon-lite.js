@@ -14,7 +14,7 @@ const tmp = path.join(dir, "daemon-lite.mjs");
 fs.copyFileSync(src, tmp);
 let mod;
 try { mod = await import(pathToFileURL(tmp).href); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-const { ladderStep, workerSpendOk, hostRamFor, cloudModel, bestWorkerRam } = mod;
+const { ladderStep, workerSpendOk, hostRamFor, cloudModel, bestWorkerRam, trackStuck, orderStarved, spareXp, stallFlags, STUCK_MS } = mod;
 
 let n = 0;
 const t = (name, fn) => { try { fn(); } catch (e) { e.message = `[${name}] ${e.message}`; throw e; } n++; };
@@ -100,4 +100,59 @@ t("bestWorkerRam: biggest affordable size; softcapped prices buy smaller servers
   assert.equal(bestWorkerRam(flat, 100), 0, "nothing affordable");
   assert.equal(bestWorkerRam(flat, 1e30), 1048576, "capped at 1PB");
 });
+// ---- bootstrap stall (docs/specs/bootstrap-stall.md) ----
+const H = 3600e3;
+t("trackStuck: under 10% for > 1h is stuck; just under the hour is not; recovery or no data clears it", () => {
+  let r = trackStuck({}, { a: 0.05, b: 0.5 }, 1000);
+  assert.deepEqual(r.stuck, []); assert.deepEqual(Object.keys(r.since), ["a"]);
+  r = trackStuck(r.since, { a: 0.05, b: 0.5 }, 1000 + STUCK_MS); assert.deepEqual(r.stuck, [], "exactly 1h is not yet > 1h");
+  r = trackStuck(r.since, { a: 0.05, b: 0.5 }, 1001 + STUCK_MS); assert.deepEqual(r.stuck, ["a"]);
+  r = trackStuck(r.since, { a: 0.1, b: 0.5 }, 2e7); assert.deepEqual(r.stuck, []); assert.deepEqual(r.since, {}, "10% = recovered");
+  assert.deepEqual(trackStuck({}, {}, 5).stuck, [], "empty");
+  assert.deepEqual(trackStuck({}, { a: NaN }, 5).since, {}, "NaN ratio is not counted");
+});
+t("orderStarved: funded first only when starved with a stuck target; otherwise unchanged", () => {
+  const rk = ["s", "x", "y"];
+  assert.deepEqual(orderStarved(rk, ["s"], true), ["x", "y", "s"]);
+  assert.deepEqual(orderStarved(rk, ["s"], false), rk, "not starved");
+  assert.deepEqual(orderStarved(rk, [], true), rk, "nothing stuck");
+  assert.deepEqual(orderStarved(["s"], ["s"], true), ["s"], "all stuck: still served");
+});
+t("spareXp: 25% normally; all that is left when escaping; never negative-capped above cap", () => {
+  assert.equal(spareXp({ cap: 100, all0: 100, used: 0, escaping: false }), 25);
+  assert.equal(spareXp({ cap: 100, all0: 100, used: 10, escaping: false }), 15);
+  assert.equal(spareXp({ cap: 30, all0: 100, used: 0, escaping: true }), 30);
+  assert.equal(spareXp({ cap: 0, all0: 100, used: 0, escaping: true }), 0);
+  assert.ok(spareXp({ cap: 10, all0: 40, used: 20, escaping: false }) < 1, "already over the share");
+});
+const mk = (hoursBack, step, f) => { const now = 100 * H, a = []; for (let t = now - hoursBack * H; t <= now; t += step) a.push({ t, ...f((t - (now - hoursBack * H)) / H) }); return { a, now }; };
+t("stallFlags: < 5 levels in 3h -> hack flag (2.5/h, the BN11 rate, is just over the line)", () => {
+  const { a, now } = mk(3.5, 300e3, (h) => ({ hack: 190 - 2 + Math.floor(h * 2.5), money: 1e4 }));
+  const r = stallFlags(a, 0, now); assert.ok(r.hackGain3h >= 5 && r.hackGain3h <= 8, "2.5/h x 3h is about 7: above the line"); assert.deepEqual(r.flags, []);
+  const slow = mk(3.5, 300e3, (h) => ({ hack: 190 + Math.floor(h), money: 1e4 }));
+  const s = stallFlags(slow.a, 0, slow.now); assert.ok(s.hackGain3h < 5); assert.match(s.flags[0], /hack \+\d in 3h/);
+});
+t("stallFlags: healthy hack growth, or less than 3h of history, raises no hack flag", () => {
+  const ok = mk(3.5, 300e3, (h) => ({ hack: 100 + Math.floor(h * 20), money: 1e4 }));
+  assert.deepEqual(stallFlags(ok.a, 0, ok.now).flags, []);
+  const young = mk(2, 300e3, () => ({ hack: 100, money: 1e4 }));
+  assert.equal(stallFlags(young.a, 0, young.now).hackGain3h, null); assert.deepEqual(stallFlags(young.a, 0, young.now).flags, []);
+  assert.deepEqual(stallFlags([], 5e5, 1), { flags: [], hackGain3h: null, etaH: null }, "no samples");
+});
+t("stallFlags: purchase > 6h away at the last hour's income flags; near, affordable, or too little data does not", () => {
+  const inc = (perH) => mk(1, 300e3, (h) => ({ hack: 100 + h * 50, money: 1e3 + h * perH }));
+  const slow = inc(15e3), n = stallFlags(slow.a, 500e3, slow.now);
+  assert.ok(n.etaH > 6 && n.etaH < 40); assert.ok(n.flags.some((f) => /next purchase/.test(f)));
+  const fast = inc(1e6); assert.ok(!stallFlags(fast.a, 500e3, fast.now).flags.length, "~0.5h away");
+  assert.equal(stallFlags(slow.a, 1e3, slow.now).etaH, 0, "already affordable");
+  const flat = mk(1, 300e3, () => ({ hack: 100, money: 1e3 })); assert.equal(stallFlags(flat.a, 5e5, flat.now).etaH, Infinity, "no income");
+  assert.equal(stallFlags(flat.a, 0, flat.now).etaH, null, "no goal");
+  const short = mk(0.2, 300e3, (h) => ({ hack: 100, money: 1e3 + h })); assert.equal(stallFlags(short.a, 5e5, short.now).etaH, null, "under 30 min of data");
+  const spent = mk(1, 300e3, (h) => ({ hack: 100 + h * 50, money: h < 0.5 ? 1e3 + h * 1e6 : 1e3 })); assert.ok(stallFlags(spent.a, 5e5, spent.now).etaH < 6, "spending is not negative income");
+});
+t("checkin-lib turns daemon-lite flags into attention", () => {
+  const lib = fs.readFileSync(path.join(path.dirname(src), "checkin-lib.txt"), "utf8");
+  assert.match(lib, /out\.boot && out\.boot\.flags\)[^\n]*out\.attention\.push\(f\)/);
+});
+t("daemon-lite stays import-free", () => assert.doesNotMatch(fs.readFileSync(src, "utf8"), /^import /m));
 console.log(`DAEMON-LITE OK (${n})`);

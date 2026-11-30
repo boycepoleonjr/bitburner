@@ -85,6 +85,41 @@ export function ensureRpc({ running, hasConfig, run, act, memo }) {
   else if (!memo.failed) { memo.failed = true; act(`${RPC} is not running and could not be started (RAM on home?)`); }
   return pid;
 }
+/** Bootstrap-stall helpers (docs/specs/bootstrap-stall.md). A target "stuck" under STUCK_FRAC of max money for STUCK_MS is
+ * deprioritised while starved. `since` maps target -> first time seen under the line; returns the new map and stuck list.
+ * Exported for tests. */
+export const STUCK_FRAC = 0.1, STUCK_MS = 3600e3;
+export function trackStuck(since, ratios, now) {
+  const next = {}, stuck = [];
+  for (const [T, r] of Object.entries(ratios)) {
+    if (!(r < STUCK_FRAC)) continue;
+    next[T] = since[T] ?? now;
+    if (now - next[T] > STUCK_MS) stuck.push(T);
+  }
+  return { since: next, stuck };
+}
+/** Starved only: funded (not stuck) targets first, stuck ones last, rank order otherwise kept. Exported for tests. */
+export const orderStarved = (ranked, stuck, starved) => (starved && stuck.length ? [...ranked.filter((h) => !stuck.includes(h)), ...ranked.filter((h) => stuck.includes(h))] : ranked);
+/** Spare threads for XP weaken: 25% of all threads, or all that are left while starved with a stuck target (nothing
+ * productive can use them). `used` = XP threads already running. Exported for tests. */
+export const spareXp = ({ cap, all0, used, escaping }) => Math.min(cap, Math.floor(all0 * (escaping ? 1 : 0.25)) - used);
+/** Stall flags from samples [{t, hack, money}] (one per ~5 min, oldest first): hack gained < 5 levels over the last 3 h
+ * (needs a sample >= 3 h old), or the next purchase (goal $) is > 6 h away at the last hour's gross income (sum of rises).
+ * Exported for tests. */
+export function stallFlags(samples, goal, now) {
+  const H = 3600e3, flags = [], last = samples[samples.length - 1];
+  if (!last) return { flags, hackGain3h: null, etaH: null };
+  const old = [...samples].reverse().find((x) => now - x.t >= 3 * H);
+  const hackGain3h = old ? last.hack - old.hack : null;
+  if (hackGain3h !== null && hackGain3h < 5) flags.push(`bootstrap stalled: hack +${hackGain3h} in 3h (${last.hack})`);
+  let inc = 0, span = 0;
+  const hr = samples.filter((x) => now - x.t <= H);
+  for (let i = 1; i < hr.length; i++) inc += Math.max(0, hr[i].money - hr[i - 1].money);
+  if (hr.length > 1) span = hr[hr.length - 1].t - hr[0].t;
+  let etaH = null;
+  if (goal > 0 && span >= H * 0.5) { etaH = last.money >= goal ? 0 : inc > 0 ? (goal - last.money) / (inc * H / span) : Infinity; if (etaH > 6) flags.push(`bootstrap stalled: next purchase $${Math.round(goal)} is ${etaH === Infinity ? ">99" : Math.round(etaH)}h away`); }
+  return { flags, hackGain3h, etaH };
+}
 const PROGS = [["BruteSSH.exe", 500e3], ["FTPCrack.exe", 1.5e6], ["relaySMTP.exe", 5e6], ["HTTPWorm.exe", 30e6], ["SQLInject.exe", 250e6]];
 
 export async function main(ns) {
@@ -99,6 +134,7 @@ export async function main(ns) {
   const fmt = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + "b" : n >= 1e6 ? (n / 1e6).toFixed(1) + "m" : (n / 1e3).toFixed(0) + "k");
   const fail = {}; // op -> retry-after ms
   let gangWanted = false, gangFaction = null, crimeT = 0, crimeMode = "", gangFailed = false;
+  let stuckSince = {}, samples = [], sampleT = 0, goalNow = 0, stallInfo = { flags: [] };
   let dbg = {}, info = { ram: Infinity, cores: Infinity }, infoT = 0, workT = 0, work = "", bdPending = null, bdPid = 0, seq = 0, stage = "start", lastErr = "", target = "", apPid = 0;
   log(`started (home ${ns.getServerMaxRam("home")}GB, worker ${rpt}GB/thread)`);
 
@@ -226,7 +262,7 @@ export async function main(ns) {
           ].map(([k, cost, need, run]) => ({ k, cost, need, run,
             blocked: (k !== "tor" && PROGS.some(([p]) => p === k) && !ns.hasTorRouter()) || (fail[k] || 0) > Date.now() }));
           const step = ladderStep(LADDER, money);
-          hold = step.hold;
+          hold = step.hold; goalNow = step.goal;
           if (step.saving) stage = `saving for ${step.saving} ($${fmt(step.goal)})`;
           for (const { k, cost, run } of step.picks) {
             const r = run ? await sing(k, ...run) : { ok: await buy("up", SING, singRam) };
@@ -261,8 +297,8 @@ export async function main(ns) {
       // server isn't ranked by its current, inflated time. One target left ~200TB of purchased servers idle.
       const tAtMin = (h) => { const r = ns.getServerRequiredHackingLevel(h), sec = ns.getServerSecurityLevel(h), mn = ns.getServerMinSecurityLevel(h); return ns.getWeakenTime(h) * (2.5 * r * mn + 500) / (2.5 * r * sec + 500); };
       const cands = rooted.filter((h) => h !== "home" && ns.getServerMaxMoney(h) > 0 && ns.getServerRequiredHackingLevel(h) <= Math.max(1, hack / (hack > 150 ? 2 : 1)));
-      const ranked = cands.map((h) => [h, ns.getServerMaxMoney(h) / tAtMin(h)]).sort((x, y) => y[1] - x[1]).slice(0, MAXT).map((x) => x[0]);
-      target = ranked[0] || "";
+      const ranked0 = cands.map((h) => [h, ns.getServerMaxMoney(h) / tAtMin(h)]).sort((x, y) => y[1] - x[1]).slice(0, MAXT).map((x) => x[0]);
+      target = ranked0[0] || "";
       const infl = {}; let busy = 0;
       for (const h of all) for (const p of ns.ps(h)) {
         const k = p.filename === WK.hack ? "hack" : p.filename === WK.grow ? "grow" : p.filename === WK.weaken ? "weaken" : null;
@@ -273,6 +309,11 @@ export async function main(ns) {
       }
       let cap = 0; for (const h of wHosts) cap += Math.floor(free(h) / rpt);
       const all0 = cap + busy; dbg = { cap, busy, targets: [] };
+      // stuck targets (< 10% of max money for > 1 h): while starved, fund the other targets first, XP-weaken with the rest
+      const ratios = {}; for (const h of ranked0) ratios[h] = ns.getServerMoneyAvailable(h) / ns.getServerMaxMoney(h);
+      const st = trackStuck(stuckSince, ratios, Date.now()); stuckSince = st.since;
+      const ranked = orderStarved(ranked0, st.stuck, all0 < 200), escaping = all0 < 200 && st.stuck.length > 0;
+      if (st.stuck.length) dbg.stuck = st.stuck;
       const launch = (T, kind, n, tag) => {
         let left = n;
         for (const h of [...wHosts].sort((a, b) => free(b) - free(a))) {
@@ -303,7 +344,7 @@ export async function main(ns) {
       }
       if (target) {
         // spare capacity -> weaken the top target for hacking XP, capped at 25% of all threads
-        const spare = Math.min(cap, Math.floor(all0 * 0.25) - Object.values(infl).reduce((n, i) => n + i.exp, 0));
+        const spare = spareXp({ cap, all0, used: Object.values(infl).reduce((n, i) => n + i.exp, 0), escaping });
         if (spare >= 1) launch(target, "weaken", spare, "x");
         stage = hold ? stage : (stage === "ladder" || stage === "start" ? "farming" : stage);
       }
@@ -319,7 +360,8 @@ export async function main(ns) {
         }
       }
 
-      ns.write(STATUS, JSON.stringify({ t: Date.now(), bootstrap: true, stage, money, hack, target, homeMax, singHost: ns.serverExists(SING), pservers: pserv.length, cap, util: +util.toFixed(2), work, dbg, err: lastErr }), "w");
+      if (Date.now() - sampleT >= 300e3) { sampleT = Date.now(); samples.push({ t: sampleT, hack, money }); samples = samples.filter((x) => sampleT - x.t <= 4 * 3600e3); stallInfo = stallFlags(samples, goalNow, sampleT); }
+      ns.write(STATUS, JSON.stringify({ t: Date.now(), bootstrap: true, stage, money, hack, target, homeMax, singHost: ns.serverExists(SING), pservers: pserv.length, cap, util: +util.toFixed(2), work, dbg, flags: stallInfo.flags, err: lastErr }), "w");
     } catch (e) {
       lastErr = String(e).slice(0, 200); log(`error: ${lastErr}`);
       ns.write(STATUS, JSON.stringify({ t: Date.now(), bootstrap: true, stage: "error", err: lastErr }), "w");
