@@ -14,7 +14,7 @@ const tmp = path.join(dir, "daemon-lite.mjs");
 fs.copyFileSync(src, tmp);
 let mod;
 try { mod = await import(pathToFileURL(tmp).href); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-const { ladderStep, workerSpendOk, hostRamFor, cloudModel, bestWorkerRam, trackStuck, orderStarved, spareXp, stallFlags, STUCK_MS } = mod;
+const { ladderStep, workerSpendOk, hostRamFor, cloudModel, bestWorkerRam, trackStuck, orderStarved, spareXp, stallFlags, planTarget, STUCK_MS } = mod;
 
 let n = 0;
 const t = (name, fn) => { try { fn(); } catch (e) { e.message = `[${name}] ${e.message}`; throw e; } n++; };
@@ -155,4 +155,73 @@ t("checkin-lib turns daemon-lite flags into attention", () => {
   assert.match(lib, /out\.boot && out\.boot\.flags\)[^\n]*out\.attention\.push\(f\)/);
 });
 t("daemon-lite stays import-free", () => assert.doesNotMatch(fs.readFileSync(src, "utf8"), /^import /m));
+
+// ── hack before grow (BN11 2026-11-30: 229 threads, phantasy at max money and min security, grow 211, hack 0, no income) ──
+// applyLaunches mirrors main()'s launch(): each request takes what is left of `cap`.
+const applyLaunches = (cap, launches) => { const got = {}; for (const [kind, want] of launches) { const k = Math.max(0, Math.min(want, cap)); got[kind] = k; cap -= k; } return { got, left: cap }; };
+const NONE = { hack: 0, grow: 0, weaken: 0, exp: 0 };
+// the old (pre-fix) formulas, copied from the loop, to prove only the launch order changed
+const oldPlan = ({ starved, total, inf, sec, min, G, H }) => {
+  const scale = Math.min(1, total / Math.max(1, G + H + Math.ceil((sec - min) / 0.05) + 1)); G = Math.ceil(G * scale); H = starved && H > 0 ? Math.max(1, Math.floor(H * scale)) : Math.floor(H * scale);
+  let Wd = Math.ceil((sec - min) / 0.05) + Math.ceil(G * 0.08 + H * 0.04);
+  if (starved) { Wd = Math.min(Wd, Math.max(1, Math.floor(total / 3))); G = Math.min(G, Math.max(0, total - Wd - H)); }
+  return { G, H, Wd, launches: starved ? [["weaken", Wd - inf.weaken], ["hack", H - inf.hack], ["grow", G - inf.grow]] : [["weaken", Wd - inf.weaken], ["grow", G - inf.grow], ["hack", H - inf.hack]] };
+};
+// live numbers: 229 threads, nothing in flight, phantasy full (6M of 6M, security 7 = min 7), wanted grow 211 and hack 18
+const LIVE = { starved: false, total: 229, inf: NONE, sec: 7, min: 7, G: 211, H: 18 };
+t("live case, old order: grow takes every thread and hack gets 0 (the bug)", () => {
+  const o = oldPlan(LIVE), r = applyLaunches(229, o.launches);
+  assert.deepEqual({ G: o.G, H: o.H, Wd: o.Wd }, { G: 211, H: 17, Wd: 18 });
+  assert.deepEqual(r.got, { weaken: 18, grow: 211, hack: 0 }); assert.equal(r.left, 0);
+});
+t("live case, new order: hack gets its threads, grow gets the rest, no thread is lost", () => {
+  const p = planTarget(LIVE), r = applyLaunches(229, p.launches);
+  assert.deepEqual({ G: p.G, H: p.H, Wd: p.Wd }, { G: 211, H: 17, Wd: 18 }, "the plan itself is unchanged");
+  assert.deepEqual(p.launches.map((l) => l[0]), ["weaken", "hack", "grow"]);
+  assert.deepEqual(r.got, { weaken: 18, hack: 17, grow: 194 }); assert.equal(r.left, 0);
+});
+t("plan numbers are unchanged for every input; only the launch order differs when not starved", () => {
+  let cases = 0;
+  for (const starved of [true, false]) for (const total of [1, 3, 59, 135, 199, 200, 229, 400, 5000]) for (const G of [0, 1, 50, 211, 900]) for (const H of [0, 1, 18, 40])
+    for (const [sec, min] of [[7, 7], [7.9, 7], [12, 7], [26, 5]]) for (const inf of [NONE, { hack: 2, grow: 30, weaken: 5, exp: 0 }]) {
+      const a = planTarget({ starved, total, inf, sec, min, G, H }), b = oldPlan({ starved, total, inf, sec, min, G, H });
+      assert.deepEqual([a.G, a.H, a.Wd], [b.G, b.H, b.Wd], JSON.stringify({ starved, total, G, H, sec }));
+      const key = (l) => JSON.stringify([...l].sort((x, y) => x[0].localeCompare(y[0])));
+      assert.equal(key(a.launches), key(b.launches), "same requests, different order");
+      if (starved) assert.deepEqual(a.launches, b.launches, "starved mode order is unchanged");
+      cases++;
+    }
+  assert.ok(cases > 2000);
+});
+t("hack is never starved by grow: hack gets min(wanted, threads left after weaken), whatever the thread count", () => {
+  for (const total of [60, 120, 200, 229, 260, 500, 3000]) for (const G of [100, 211, 600]) for (const H of [1, 18, 40]) {
+    const p = planTarget({ starved: false, total, inf: NONE, sec: 7, min: 7, G, H }), r = applyLaunches(total, p.launches);
+    assert.equal(r.got.hack, Math.min(p.H, total - r.got.weaken), JSON.stringify({ total, G, H }));
+    assert.ok(r.got.weaken + r.got.hack + r.got.grow <= total);
+  }
+});
+t("not at max money (no hack wanted): same launches as before, grow still gets everything", () => {
+  const p = planTarget({ starved: false, total: 229, inf: NONE, sec: 7, min: 7, G: 300, H: 0 }), o = oldPlan({ starved: false, total: 229, inf: NONE, sec: 7, min: 7, G: 300, H: 0 });
+  assert.deepEqual(applyLaunches(229, p.launches), applyLaunches(229, o.launches));
+  assert.equal(applyLaunches(229, p.launches).got.hack, 0);
+});
+t("plenty of threads: everything is launched, nothing changes", () => {
+  const p = planTarget({ starved: false, total: 5000, inf: NONE, sec: 7, min: 7, G: 211, H: 18 }), r = applyLaunches(5000, p.launches);
+  assert.deepEqual(r.got, { weaken: p.Wd, hack: 18, grow: 211 });
+});
+t("in-flight threads are subtracted per kind (second pass after the hack has been launched)", () => {
+  const inf = { hack: 17, grow: 194, weaken: 18, exp: 0 }, p = planTarget({ starved: false, total: 229, inf, sec: 7, min: 7, G: 211, H: 18 });
+  assert.deepEqual(p.launches.map(([k, n]) => [k, Math.max(0, n)]), [["weaken", 0], ["hack", 0], ["grow", 17]]);
+});
+t("starved mode (59 threads) still launches weaken, hack, grow", () => {
+  const p = planTarget({ starved: true, total: 59, inf: NONE, sec: 7, min: 7, G: 53, H: 18 });
+  assert.deepEqual(p.launches.map((l) => l[0]), ["weaken", "hack", "grow"]);
+  assert.ok(p.H >= 1);
+});
+t("main() applies the plan in the planned order, one launch per entry", () => {
+  const code = fs.readFileSync(src, "utf8");
+  assert.match(code, /const plan = planTarget\(\{ starved, total, inf, sec, min, G, H \}\);/);
+  assert.match(code, /for \(const \[kind, n\] of plan\.launches\) launch\(T, kind, n\);/);
+  assert.doesNotMatch(code, /launch\(T, "grow", G - inf\.grow\); if \(!starved\)/, "the old grow-then-hack line is gone");
+});
 console.log(`DAEMON-LITE OK (${n})`);
