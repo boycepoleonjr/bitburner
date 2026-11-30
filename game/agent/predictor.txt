@@ -205,6 +205,18 @@
     return PC.liveCoverage(rows, { win: set["predictor.alertWindow"] || 50, minN: set["predictor.alertMinN"] || 30, lo: 0.7, hi: 0.9, version: version() });
   };
 
+  // ---- prediction context: logged with each record for offline analysis only (scripts/predictor-backtest.js, lab
+  // experiment (e) features); nothing reads it back at predict time. homeRam/netRam GB, income $/s (script income),
+  // repRate rep/s over the last 15 min (the spec's faction, else the faction being worked for), hack = hacking level.
+  const contextOf = (run, spec) => {
+    const now = run[run.length - 1], num = (x) => (typeof x === "number" && isFinite(x) ? x : null);
+    const fac = spec.kind === "rep" ? spec.faction : now.work && now.work.type === "FACTION" ? now.work.name : null;
+    let repRate = null;
+    if (fac) { try { const s = lsq(win(run, (r) => (r.rep || {})[fac], 15)); repRate = num(s) == null ? null : +(s * 1000).toPrecision(4); } catch {} }
+    return { homeRam: num(now.homeRam), netRam: num(now.net && now.net.max), income: num(now.income) == null ? null : +now.income.toPrecision(4),
+      repRate, hack: num(now.lvl && now.lvl.hacking) };
+  };
+
   // ---- live prediction (calibrated) + logging + resolution
   const predict = (spec, { log = true } = {}) => {
     const rs = runs(), run = rs[rs.length - 1]; if (!run || run.length < 5) return { error: "not enough telemetry" };
@@ -215,7 +227,7 @@
     const preds = runModels(run, spec, T); if (!Object.keys(preds).length) return { error: "no positive rate yet" };
     const cal = loadCal(), { model, b, d, lo, hi } = applyCal(cal && cal.table, spec.kind, preds, cal && cal.policy);
     const rec = { type: "p", id: now.t.toString(36) + Math.random().toString(36).slice(2, 5), made: now.t, lastAug: now.lastAug, spec, T, preds, model, bucket: b,
-      eta: Math.round(now.t + d), lo: Math.round(now.t + lo), hi: Math.round(now.t + hi) };
+      eta: Math.round(now.t + d), lo: Math.round(now.t + lo), hi: Math.round(now.t + hi), ctx: contextOf(run, spec) };
     if (version() === "v3") {
       // v3 answers; v2's answer stays in the record (baseline + stacking member). Any v3 failure falls back to v2, never silently.
       const st = v3State(cal, Date.now());
