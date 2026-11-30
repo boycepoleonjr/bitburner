@@ -217,7 +217,7 @@ signal: "daemon-lite-status dbg shows a target at 90% or more of max money with 
 detector: test
 recorded_in: "test/daemon-lite.js (live numbers and a 2,880-case grid against the old formulas); data/daemon-lite-status.txt dbg.targets for the live check; the stall flags from #71 need 3 h of history"
 consumer: "CI; supervisor routine (reads daemon-lite-status and money slope during bootstrap)"
-proposed_fix: "Applied in this change: game/agent/daemon-lite.js planTarget launches weaken, hack, grow in every mode (docs/specs/daemon-lite-hack-first.md). After merge and deploy: bb push agent/daemon-lite.js and restart daemon-lite."
-owner_decision: "Approved 2026-11-30 (Aside, Boyce approved): open the fix PR; no one-off nudge to the live game; re-check hack level and money once after about 2 h."
-status: in-progress
+proposed_fix: "Applied in #72 (merged as 8e52e64): game/agent/daemon-lite.js planTarget launches weaken, hack, grow in every mode (docs/specs/daemon-lite-hack-first.md). Rolled out 2026-11-30: bb push agent/daemon-lite.js and a daemon-lite restart at 19:42Z, drift 0 at 8e52e64. Live evidence: money $11.9k before, $1.48M after 10 min (singRam bought at 19:48), $5.76M after 25 min; script income $4.8k/s; the stall flag cleared; stage moved from singRam to homeRam ($10.1m). Hack level stayed 219 (hack XP comes only from weaken and grow threads at this size), which is expected."
+owner_decision: "Approved 2026-11-30 (Aside, Boyce approved): open the fix PR, roll it out, close F-012 with the live evidence. No one-off nudge was made to the live game."
+status: closed
 ```
