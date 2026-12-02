@@ -573,3 +573,31 @@ a prerequisite for the full version of (e).
   If it holds: implement behind a new setting value (default unchanged) and open the PR then.
 - Separately, the tuning-half retune of `DEFAULTS` (`gamma 0, dedup 1`), which won held-out on two snapshots in a row,
   still needs its own pre-registration on the same fresh rows.
+
+---
+
+## Run 2026-12-02 — owner queue item 1: retune of `DEFAULTS` (`gamma 0, dedup 1`), frozen
+
+Data: snapshot 2026-12-02 ~13:00 UTC (BN11, install #182 +32 h). `pred2.txt` tail (2 MB cap): 3,574 predictions (first
+2026-11-16 23:53 UTC, last 2026-12-02 12:56 UTC), 2,056 resolved, 1,345 voided by an install, 173 open;
+`install-log.txt` 182 installs (2 since the last run: Red Pill 11-29 10:07, "6 augs buyable" 12-01 04:31 UTC). New
+since the 2026-11-29 run: 221 resolved outcomes, all made after 2026-11-29 10:28 UTC (2 install cycles). None carry
+`ctx` yet (PR #69 is merged, but no record in the snapshot has it: not pushed or not restarted in-game).
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: the tuning half of the 2026-11-27 and 2026-11-29 snapshots picked `gamma 0, dedup 1` (no ACI; band
+  quantiles weight each outcome by 1 / outcomes of the same target in the cell). ACI with gamma 0.1 chases the last
+  few misses of strongly autocorrelated cells and leaves alphas pinned at their limits; the cluster-robust quantiles
+  stop one long target with many repeated predictions from dominating a cell's band. On data no run has seen, the
+  retuned config lowers the interval score and moves coverage toward 80%.
+- Candidate, frozen as it stands: shipped `DEFAULTS` with `gamma: 0, dedup: 1` (tau 0.3, batchAci false, track 0,
+  halfLifeH 0, maxObs 400, shrinkK 30: everything else unchanged). Nothing is tuned in this run.
+- Held-out: predictions made after 2026-11-29 10:28 UTC that have resolved (221 rows, 2 install cycles). The replay is
+  rolling-origin over the whole snapshot, so both configs warm up on 2026-11-16 → 11-29 with no look-ahead.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − v3 with a 95% block bootstrap
+  over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage, censored
+  definite misses on the fresh voided rows, replay time.
+- Acceptance: the standing rule. Caveat stated in advance: 2 install cycles is too few for a cycle-block bootstrap (only
+  4 distinct resamples). A CI that cannot exclude 0 for that reason makes the verdict "inconclusive, re-test", not
+  "rejected". As a sensitivity check only (not decisive), the same paired CI is also reported with 6-hour blocks of
+  made time.
