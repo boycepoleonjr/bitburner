@@ -581,8 +581,8 @@ a prerequisite for the full version of (e).
 Data: snapshot 2026-12-02 ~13:00 UTC (BN11, install #182 +32 h). `pred2.txt` tail (2 MB cap): 3,574 predictions (first
 2026-11-16 23:53 UTC, last 2026-12-02 12:56 UTC), 2,056 resolved, 1,345 voided by an install, 173 open;
 `install-log.txt` 182 installs (2 since the last run: Red Pill 11-29 10:07, "6 augs buyable" 12-01 04:31 UTC). New
-since the 2026-11-29 run: 221 resolved outcomes, all made after 2026-11-29 10:28 UTC (2 install cycles). None carry
-`ctx` yet (PR #69 is merged, but no record in the snapshot has it: not pushed or not restarted in-game).
+since the 2026-11-29 run: 221 resolved outcomes, all made after 2026-11-29 10:28 UTC (2 install cycles). 459 prediction
+records carry `ctx` (PR #69 is live), but `samplesFromLog` does not parse it yet; this run does not use it.
 
 ### Pre-registration (written before the experiment ran)
 - Hypothesis: the tuning half of the 2026-11-27 and 2026-11-29 snapshots picked `gamma 0, dedup 1` (no ACI; band
