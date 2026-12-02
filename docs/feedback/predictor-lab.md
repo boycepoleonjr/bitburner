@@ -601,3 +601,52 @@ records carry `ctx` (PR #69 is live), but `samplesFromLog` does not parse it yet
   4 distinct resamples). A CI that cannot exclude 0 for that reason makes the verdict "inconclusive, re-test", not
   "rejected". As a sensitivity check only (not decisive), the same paired CI is also reported with 6-hour blocks of
   made time.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-02 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| fresh (made > 11-29 10:28) | 221 | 2 | 0.543 [0.20, 0.61] | 0.837 [0.66, 0.87] | 6.10 | 3.20 [2.76, 5.55] | 0.747 | 0.382 [0.36, 1.25] | −2.90 [−10.27, −1.51] |
+| 11-29 run's held-out window (made ≥ 11-21 21:11) | 1,357 | 14 | 0.599 [0.48, 0.69] | 0.741 [0.64, 0.83] | 3.39 | 2.99 [2.38, 3.84] | 0.145 | 0.128 [0.04, 0.30] | −0.41 [−1.44, +0.22] |
+| whole snapshot | 2,050 | 21 | 0.609 [0.53, 0.69] | 0.745 [0.67, 0.81] | 3.60 | 3.56 [2.75, 4.69] | 0.155 | 0.157 [0.06, 0.26] | −0.04 [−0.85, +0.57] |
+
+Same window as the 2026-11-29 log (made ≥ 11-21 21:11): v3 coverage 0.721 → 0.741, interval score 2.97 → 2.99, median
+log error 0.089 → 0.128 (the window now also holds the 221 fresh rows, 61% of them money, and the snapshot lost
+11-15/16 to the 2 MB cap). On the fresh BN11 rows v3 beats v2 clearly (interval score −48%, coverage 0.84 vs 0.54).
+Fresh v3 cells with n >= 10: money >3h 0.812 (n 85), money 1-3h 0.931 (n 29), level >3h 0.952 (n 21), money <20m 0.667
+(n 12), rep >3h 0.545 (n 11, all misses early). Censored definite misses on the fresh voided rows: v2 19.7%, v3 0% (66).
+Replay of 3,574 predictions: 1.0 s. `node scripts/predictor-backtest.js` (144-point grid, tuning half = made before
+2026-11-24 10:57 UTC) picks `gamma 0, dedup 1, tau 0.1` for the third snapshot in a row: held-out IS 2.66 vs 3.05 for
+shipped `DEFAULTS`, coverage 0.825 vs 0.749. That held-out half overlaps the tuning data of earlier runs.
+
+### Result
+| fresh held-out (made > 11-29 10:28, n 221, 2 cycles) | v3 | `gamma 0, dedup 1` | change |
+|---|---|---|---|
+| interval score | 3.201 | 3.276 | +2.3% (worse); paired CI, cycle blocks [+0.026, +0.335] (2 blocks, degenerate); 6 h blocks [−0.332, +0.516] |
+| coverage | 0.837 | 0.778 | toward 80% (0.037 → 0.022 from target) |
+| early / late | 0.054 / 0.109 | 0.032 / 0.190 | more late misses |
+| median log err, every bucket | — | — | unchanged (the point is identical) |
+| money >3h (n 85): coverage, IS | 0.812, 3.32 | 0.776, 3.25 | −2% IS |
+| money 1-3h (n 29): coverage, IS | 0.931, 2.38 | 0.793, 3.34 | +40% IS (late 0.07 → 0.21) |
+| money 20-60m (n 15) / <20m (n 12): IS | 3.18 / 4.49 | 5.29 / 6.99 | +66% / +56% (late misses) |
+| level >3h (n 21): IS | 3.64 | 3.85 | +6% |
+| rep >3h (n 11): IS | 12.10 | 6.12 | −49% (same coverage, narrower early tail) |
+| censored definite misses (66 voided) | 0% | 0% | same |
+| replay time | 1.02 s | 1.03 s | same |
+
+Longer windows, reported only (they overlap the tuning data that picked this config): 11-29 run's held-out window IS
+2.99 → 2.53 (−15%), paired [−1.01, +0.00], coverage 0.741 → 0.848, censored definite misses 4.0% → 5.0%; whole snapshot
+IS 3.56 → 3.04 (−15%), paired [−1.00, −0.15], coverage 0.745 → 0.830, censored misses 6.3% → 8.1%.
+
+Verdict: **rejected.** On the pre-registered fresh rows the interval score gets 2.3% worse, not 5% better. Coverage
+moves toward 80% and point error is unchanged, but the main rule fails on the point estimate, so this is not the
+"inconclusive" case the caveat covered (that was for a gain the 2 cycles could not confirm). The evidence is thin: 221
+rows from 2 install cycles, one of them right after the BN3 → BN11 switch.
+
+Learned: the retune's gain on the BN3 windows comes from rep >3h and money >3h, where ACI had pinned alphas and the
+misses were early. On the fresh BN11 rows shipped v3 already covers 84%, and dropping ACI costs the short money cells:
+their late misses (0.07-0.25 with ACI) rise to 0.21-0.58 without it, because nothing widens the band after a run of late
+outcomes in a new regime. So ACI earns its keep at regime changes such as a BitNode switch, and `gamma 0` is fit to one
+long BitNode. Found after looking at the fresh rows, so a hypothesis for a later pre-registration, not a result: `dedup 1`
+with ACI kept (gamma 0.1, or 0.03) may keep the long-cell gain without losing the short money cells. The backtest's
+`tau 0.1` was not tested here (not pre-registered). Next run: owner queue item 2, the confirmation of (e) as frozen in the
+2026-11-29 entry. Its data condition is met (221 fresh resolved rows).
