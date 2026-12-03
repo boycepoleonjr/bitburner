@@ -573,3 +573,84 @@ a prerequisite for the full version of (e).
   If it holds: implement behind a new setting value (default unchanged) and open the PR then.
 - Separately, the tuning-half retune of `DEFAULTS` (`gamma 0, dedup 1`), which won held-out on two snapshots in a row,
   still needs its own pre-registration on the same fresh rows.
+
+---
+
+## Run 2026-12-03 — queue item 1: retune of `DEFAULTS` (`gamma 0, dedup 1`) on fresh rows
+
+Data: snapshot 2026-12-03 ~13:10 UTC (BN11). `pred2.txt` tail (2 MB cap): 3,562 predictions (first 2026-11-17 07:57 UTC,
+last 2026-12-03 12:29 UTC), 2,111 resolved, 1,307 voided by an install; `install-log.txt` 181 installs (1 since the last
+run: 2026-12-01 04:31 UTC). New since the 2026-11-29 run: 351 resolved outcomes, all made after 2026-11-29 10:28 UTC
+(the queue's held-out condition, >= 150, is met), 575 predictions in all, 66 voided. They come from only 2 install
+cycles (35 + 316 resolved) and 22 distinct targets. All 574 records written since PR #69 carry `ctx`.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: on two snapshots in a row (2026-11-27, 2026-11-29) the backtest's tuning half picked `gamma 0, dedup 1`
+  (no ACI; band quantiles weight each outcome by 1 / outcomes of the same target, so one target predicted 40 times counts
+  once). Without ACI the band does not narrow after a run of hits inside one autocorrelated target, and the
+  cluster-robust quantiles stop a few long-lived targets from setting the width. Expected on fresh data: lower interval
+  score, coverage closer to 80%, point unchanged (both options touch the band only).
+- Candidate (frozen as it stands, no re-tuning): shipped `DEFAULTS` with `gamma: 0, dedup: 1`; every other option
+  shipped (`tau 0.3`, `halfLifeH 0`, `track 0`, `batchAci false`, `maxObs 400`, `shrinkK 30`). Baseline: shipped
+  `DEFAULTS`.
+- Windows: no tuning on this data. Held-out = predictions made after 2026-11-29 10:28 UTC (351 resolved). The replay is
+  rolling-origin over the whole snapshot (warm-up on everything before; no look-ahead).
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − v3 with a 95% block bootstrap
+  over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage, early / late,
+  censored definite misses, replay time. Also reported, not used for the verdict: the same paired CI resampling targets
+  (22 clusters) and made-day blocks.
+- Acceptance: the standing rule, applied as written. Caveat stated in advance: with 2 install cycles the cycle bootstrap
+  can only exclude 0 if both cycles improve; if the score parts pass on target clusters but not on cycles, the verdict
+  is "inconclusive, re-run with more cycles", not a win.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-03 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err [CI] | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| fresh (made > 11-29 10:28; BN11) | 351 | 2 | 0.604 [0.20, 0.65] | 0.752 [0.66, 0.76] | 4.48 [3.22, 15.8] | 2.60 [2.28, 5.46] | 0.405 [0.40, 1.76] | 0.206 [0.18, 1.24] | −1.88 [−10.4, −0.94] |
+| 11-29 run's held-out window (made ≥ 11-21 21:11) | 1,487 | 14 | 0.609 [0.49, 0.69] | 0.714 [0.61, 0.79] | 3.25 [2.35, 4.68] | 2.94 [2.35, 3.90] | 0.147 [0.08, 0.34] | 0.112 [0.04, 0.24] | −0.31 [−1.23, +0.31] |
+| whole snapshot | 2,109 | 20 | 0.622 [0.53, 0.70] | 0.719 [0.64, 0.78] | 3.38 [2.42, 4.85] | 3.38 [2.48, 4.73] | 0.152 [0.09, 0.26] | 0.127 [0.05, 0.22] | −0.00 [−0.61, +0.56] |
+
+Same window as the 2026-11-29 log (made ≥ 11-21 21:11): v3 coverage 0.721 → 0.714, interval score 2.97 → 2.94, median
+log error 0.089 → 0.112 (the snapshot lost 11-15 to 11-17 to the 2 MB cap and gained the BN11 rows). On the fresh BN11
+rows v3 beats v2 clearly: interval score −42%, half the median log error (0.206 vs 0.405), coverage 0.75 vs 0.60, and
+no censored definite misses (v2 19.7% of 66). The misses have flipped side: fresh v3 misses are late (21.7%) not
+early (3.1%); in BN3 they were mostly early. Fresh cells with n >= 30 outside 70-90%: rep >3h 0.500 (n 106; late 45%).
+Live is healthier than the cold-start replay: pred-calib liveCoverage (last 50, 2026-12-03 11:44 UTC) has every cell in
+70-90% and no alerts; ro/query predCoverage (last 200 resolved) 0.71 overall, money >3h 0.68 (n 74), rep >3h 0.67
+(n 95). `predictor.version` v3, no fallback attention. Replay of 3,562 predictions: 1.4 s.
+
+### Result
+| held-out (made > 11-29 10:28) | v3 | `gamma 0, dedup 1` | change |
+|---|---|---|---|
+| interval score | 2.599 | 2.960 | +13.9% (worse), paired CI over cycles [+0.331, +0.364] (2 cycles, both worse) |
+| paired CI over targets (22) / made-days (4) | — | — | [−0.336, +0.872] / [−0.907, +0.936] |
+| coverage | 0.752 | 0.709 | away from 80% |
+| early / late | 0.031 / 0.217 | 0.020 / 0.271 | more late misses |
+| median log err, every bucket | — | — | unchanged (both options touch the band only) |
+| money >3h (n 108): coverage, IS | 0.843, 2.96 | 0.667, 3.37 | +14% IS, late 12% → 32% |
+| money 1-3h (n 33): coverage, IS | 0.879, 2.33 | 0.697, 3.42 | +47% IS |
+| rep >3h (n 106): coverage, IS | 0.500, 2.67 | 0.660, 2.56 | −4% IS, late 45% → 29% |
+| censored definite misses | 0 of 66 | 0 of 66 | unchanged |
+| replay time | 1.44 s | 1.37 s | same |
+
+On the 11-29 run's held-out window (made ≥ 11-21 21:11, mostly BN3, overlaps the windows that suggested this retune) the
+candidate still wins: interval score −13.9%, paired CI over 14 cycles [−1.13, +0.07], coverage 0.714 → 0.818.
+
+`node scripts/predictor-backtest.js` on this snapshot (its own split, held-out = made ≥ 11-25 01:57, 1,053 resolved, 9
+cycles; 3 min 11 s) no longer picks the ensemble: its tuning half chose `pointMode median, gamma 0, dedup 1`. Held-out:
+shipped `DEFAULTS` coverage 0.731 [0.61, 0.81], IS 2.688, median log error 0.100; tuned pick coverage 0.744, IS 2.657
+(−1%), median log error 0.144 (+44%). The tuning-half winner changed between snapshots, which is one more sign that the
+grid is fitting the regime, not the predictor.
+
+Verdict: **rejected.** On data no lab run had seen the retune is 13.9% worse with a cycle CI that excludes 0 on the
+wrong side, and coverage moves away from 80%. Point error is unchanged by construction.
+
+Learned: `gamma 0` removes the only part of the band that reacts within a cycle. It won on BN3 because BN3's misses
+were steady and one-sided (early), where a fixed cluster-robust quantile is enough and ACI mostly adds noise. At the
+BN3 → BN11 switch the misses flipped to late (outcomes arrive later than the pooled BN3 residuals allow),
+and ACI widened v3's upper edge (money >3h late 12%) while the fixed band did not (late 32%). A BitNode switch is a
+regime change the tuning half never contained, so tuning-half picks over-fit the steady regime. `dedup 1` alone may
+still help rep >3h (the candidate's one better cell); that is a hypothesis from held-out data, not a result.
+Next run: queue item 2, the confirmation of experiment (e) as frozen on 2026-11-29, on the same fresh rows (the condition
+is met now). Logged `ctx` is now on every new record, so the full-feature version of (e) becomes testable once enough of
+it has resolved.
