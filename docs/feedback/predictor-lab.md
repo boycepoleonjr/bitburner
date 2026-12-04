@@ -573,3 +573,33 @@ a prerequisite for the full version of (e).
   If it holds: implement behind a new setting value (default unchanged) and open the PR then.
 - Separately, the tuning-half retune of `DEFAULTS` (`gamma 0, dedup 1`), which won held-out on two snapshots in a row,
   still needs its own pre-registration on the same fresh rows.
+
+---
+
+## Run 2026-12-04 — queue item 1: retune of `DEFAULTS` (`gamma 0, dedup 1`)
+
+Data: snapshot 2026-12-04 ~13:07 UTC (BN11, install #183). `pred2.txt` tail (2 MB cap): 3,542 predictions (first
+2026-11-19 03:28 UTC, last 2026-12-04 12:59 UTC), 2,065 resolved, 1,343 voided by an install, 18 install cycles with
+resolved outcomes; `install-log.txt` 183 installs. New since the 2026-11-29 run: 483 resolved outcomes, all made after
+that snapshot's last prediction (2026-11-29 10:28:01 UTC), in 3 install cycles (35 / 350 / 98 outcomes), 211 voided.
+No record in this window carries `ctx` yet (PR #69 merged 2026-11-30, but the in-game predictor has not logged it).
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: the shipped `DEFAULTS` were tuned on 2026-09-27 to 2026-10-21 data. On two later snapshots the backtest's
+  own grid, run on the tuning half only, picked `gamma 0, dedup 1`: no ACI drift of the edge quantile levels, and band
+  quantiles weighted 1/(outcomes of the same target in the cell), so a burst of outcomes for one target does not
+  dominate a cell's band. That config scored better held-out both times (IS −12.5% and −21.5%). If it is a real
+  improvement and not a snapshot artefact, it also wins on predictions made after both of those snapshots.
+- Candidate (frozen as it stands, no re-tuning): `{ ...DEFAULTS, gamma: 0, dedup: 1 }`. Everything else stays at
+  `DEFAULTS`, including tau 0.3 (the 2026-11-29 pick; the 2026-11-27 pick had tau 0.1, reported as a reference only).
+- Baseline: shipped v3 `DEFAULTS`, replayed offline on the same snapshot (same code path, so the comparison is paired).
+- Windows: no tuning in this run. Held-out = predictions made at or after 2026-11-29 10:29 UTC (483 resolved, 3 cycles),
+  never seen by any lab run or grid. The replay warms up on the whole snapshot (rolling origin, no look-ahead).
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − v3 with a 95% block bootstrap
+  over install cycles (2,000 resamples, seed 7). Secondary: median |log error| per kind x bucket, coverage, early/late,
+  censored definite misses, replay time.
+- Acceptance: the standing rule, plus censored definite misses rise by no more than 2 points (same extra check as the
+  (e) confirmation). Caveat stated in advance: with 3 cycles, one of them holding 72% of the rows, the cycle bootstrap
+  has only 10 distinct resamples and cannot carry much weight. If the rule fails only on the CI, the verdict is
+  "inconclusive, re-run on more cycles", not "accepted". A bootstrap over 6-hour blocks of made time is reported as a
+  sensitivity check only; it cannot make the candidate pass.
