@@ -603,3 +603,53 @@ No record in this window carries `ctx` yet (PR #69 merged 2026-11-30, but the in
   has only 10 distinct resamples and cannot carry much weight. If the rule fails only on the CI, the verdict is
   "inconclusive, re-run on more cycles", not "accepted". A bootstrap over 6-hour blocks of made time is reported as a
   sensitivity check only; it cannot make the candidate pass.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-04 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS | v2 median log err | v3 median log err | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made ≥ 11-29 10:29) | 483 | 3 | 0.586 [0.20, 0.67] | 0.737 [0.63, 0.81] | 4.35 | 2.76 | 0.397 | 0.295 | −1.60 [−10.2, −0.73] |
+| 11-29 run's held-out window (made ≥ 11-21 21:11) | 1,619 | 15 | 0.603 [0.48, 0.69] | 0.730 [0.65, 0.79] | 3.31 | 2.94 | 0.164 | 0.150 | −0.37 [−1.15, +0.19] |
+| whole snapshot | 2,046 | 18 | 0.595 [0.50, 0.67] | 0.741 [0.67, 0.81] | 3.62 | 3.61 | 0.187 | 0.184 | +0.32 [−0.67, +1.32] (paired rows) |
+
+Same window as the 2026-11-29 log (made ≥ 11-21 21:11): v3 coverage 0.721 → 0.730, interval score 2.97 → 2.94, median
+log error 0.089 → 0.150. The rise in point error comes from the new rows: since 11-29, BN11 money and level targets are
+far harder to time (v3 median log error money <20m 1.56, 20-60m 1.14, 1-3h 0.54, >3h 0.61, level >3h 0.41; rep cells
+0.01-0.04). On those rows v3 beats v2 clearly on both point (0.30 vs 0.40) and band (IS −37%). Held-out v3 cells with
+n >= 30 outside 70-90%: rep >3h 0.528 (n 106), level >3h 0.692 (n 65); misses are mostly late (late 23%, early 3%).
+Censored definite misses, held-out: v2 8.6%, v3 5.7%.
+`node scripts/predictor-backtest.js` (its own grid, tuning half = made before 11-25 18:14) now picks a different point:
+`median, halfLifeH 72, gamma 0, track 0.02, dedup 1, batchAci` (held-out IS 2.52, coverage 0.784, censored misses 16.8%;
+shipped `DEFAULTS` on the same half: IS 2.56, coverage 0.730). The grid pick moves from snapshot to snapshot. Full
+backtest run: 2 min 59 s.
+
+### Result
+| held-out (made ≥ 11-29 10:29; 483 resolved, 3 cycles) | v3 `DEFAULTS` | `gamma 0, dedup 1` | change |
+|---|---|---|---|
+| interval score | 2.755 | 3.164 | **+14.9% (worse)**, paired CI [+0.019, +0.777] (cycles); [+0.059, +0.879] (6 h blocks) |
+| coverage | 0.737 [0.63, 0.81] | 0.696 [0.54, 0.71] | −0.041, away from 80% |
+| early / late | 0.031 / 0.232 | 0.017 / 0.288 | more late misses |
+| median log err, every bucket | — | — | unchanged (same point; the change is band-only) |
+| level >3h (n 65): coverage, IS | 0.692, 3.69 | 0.508, 5.02 | +36% IS, away from 80% |
+| money >3h (n 145): coverage, IS | 0.772, 3.11 | 0.662, 3.52 | +13% IS, away from 80% |
+| money 1-3h (n 49): coverage, IS | 0.857, 2.46 | 0.755, 3.24 | +32% IS |
+| rep >3h (n 106): coverage, IS | 0.528, 2.68 | 0.679, 2.56 | −4% IS, toward 80% |
+| censored definite misses | 5.7% | 28.1% | +22.4 points (limit +2) |
+| reference, tau 0.1 (11-27 pick): IS, coverage | — | 3.167, 0.752 | +15.0%, CI [+0.18, +1.03]; censored misses 25.7% |
+| older windows (not the test): made ≥ 11-21 21:11, IS | 2.937 | 2.916 | −0.7%, CI [−0.51, +0.39] (15 cycles) |
+| older windows (not the test): whole snapshot, IS | 3.605 | 3.407 | −5.5%, CI [−0.64, +0.19] (18 cycles) |
+| replay time, 3,542 predictions | 1.41 s | 1.26 s | about the same |
+
+Verdict: **rejected.** On rows made after both snapshots that picked it, the retune is worse on every part of the rule:
+interval score +14.9% with a CI that excludes 0 on the wrong side (both bootstraps), coverage moves away from 80%, and
+censored definite misses rise from 5.7% to 28.1%. Only rep >3h improves. `DEFAULTS` stay as shipped; queue item 1 is
+closed.
+
+Learned: per cycle, the loss is in money in the 12-01 cycle (late misses 17% → 31%, n 189) and level in the 12-03 cycle
+(17% → 41%, n 58). Both are new-regime cycles in which outcomes ran later than the cell's history. With `gamma 0`, the
+band cannot widen its late edge as misses pile up. ACI is what keeps v3 near 80% through a regime shift. The earlier
+held-out wins of `gamma 0, dedup 1` came from calmer windows. There v3's ACI over-widens short rep cells, and
+dropping it saves width. The whole-snapshot −5.5% is the same effect, diluted. A later pre-registration could test `dedup 1` with
+ACI kept (`gamma 0.1`); that is a hypothesis only, not a result. The tuning-half grid pick has changed on each of the last
+three snapshots, so "the grid picked it twice" was weak evidence.
+Next run: queue item 2, the frozen (e) confirmation, on these same held-out rows (483 resolved after 2026-11-29 10:28 UTC,
+3 cycles). It can run now. A thin cycle count is the same caveat as here.
