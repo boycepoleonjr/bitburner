@@ -573,3 +573,78 @@ a prerequisite for the full version of (e).
   If it holds: implement behind a new setting value (default unchanged) and open the PR then.
 - Separately, the tuning-half retune of `DEFAULTS` (`gamma 0, dedup 1`), which won held-out on two snapshots in a row,
   still needs its own pre-registration on the same fresh rows.
+
+---
+
+## Run 2026-12-07 — owner queue item 1: retune of `DEFAULTS` (`gamma 0, dedup 1`)
+
+Data: snapshot 2026-12-07 ~13:05 UTC (BN11; installs 2026-12-01 04:31, 12-03 18:24, 12-07 02:06 UTC since the Red Pill
+install of 2026-11-29 10:07). `pred2.txt` tail (2 MB cap): 3,409 predictions (first 2026-11-21 13:36 UTC, last
+2026-12-07 12:59 UTC), 2,182 resolved, 1,150 voided by an install; `install-log.txt` 183 lines. New since the 2026-11-29
+run: 986 resolved outcomes, all made after 2026-11-29 10:28 UTC, in 4 install cycles. The queue's data condition
+(>= 150) is met, so this run takes queue item 1. Logged `ctx` (PR #69) is not in any record of this snapshot.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: on the 2026-11-27 and 2026-11-29 snapshots the backtest's own tuning half picked `gamma 0, dedup 1`
+  (no ACI, cluster-robust band: one target's repeated predictions count as one) over shipped `DEFAULTS`, and it beat
+  them held-out both times (IS −12.5%, −21.5%). If that is a real improvement and not snapshot noise, it holds on rows
+  no run has scored.
+- Candidate, frozen as it stands: `{ ...DEFAULTS, gamma: 0, dedup: 1 }` (tau stays 0.3, the 2026-11-29 pick; every
+  other option as shipped). No tuning in this run. The 2026-11-27 pick (`tau 0.1`) is reported as a reference only and
+  is not eligible.
+- Held-out: resolved predictions made after 2026-11-29 10:28 UTC (986 rows, 4 install cycles). Replay is rolling origin
+  over the whole snapshot (warm-up on 2026-11-21 → 11-29 rows, no look-ahead).
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Secondary sensitivity (not used for the verdict): the same bootstrap with
+  blocks = install cycle x UTC day, because 4 cycles give a coarse CI.
+- Acceptance: the standing rule above, applied as written. Caveat stated in advance: with 4 cycles the cycle bootstrap
+  can only exclude 0 if the candidate wins in essentially every cycle.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-07 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made > 11-29 10:28) | 986 | 4 | 0.667 [0.36, 0.72] | 0.805 [0.55, 0.90] | 2.88 [1.98, 6.36] | 1.86 [1.38, 3.22] | 0.222 | 0.140 [0.07, 0.30] | −1.03 [−3.14, −0.56] |
+| 11-29 run's held-out window (made ≥ 11-21 21:11) | 2,122 | 16 | 0.637 [0.53, 0.70] | 0.750 [0.65, 0.84] | 2.87 [2.19, 4.11] | 2.63 [1.98, 3.67] | 0.144 | 0.102 [0.05, 0.21] | −0.24 [−0.91, +0.45] |
+
+Same window as the 2026-11-29 log (made ≥ 11-21 21:11; this snapshot starts 2026-11-21 13:36, so warm-up is shorter):
+v3 coverage 0.721 → 0.750, interval score 2.97 → 2.63, median log error 0.089 → 0.102. On the new rows (BN11 after the
+BN3 Red Pill install) shipped v3 is clearly better than v2 for the first time on a fresh window: interval score −36%,
+paired CI excludes 0. Held-out v3 cells with n >= 30 outside 70-90%: rep >3h 0.696 (n 299; early 13% / late 17%),
+money 1-3h 0.903 (n 62). Censored definite misses, held-out: v2 4.2%, v3 2.6%. Replay of 3,409 predictions: 1.1 s.
+`node scripts/predictor-backtest.js` (its own grid, tuning = made before 2026-11-27 23:30 UTC) now picks
+`pointMode median, gamma 0, track 0.02, dedup 1, batchAci` and that pick scores held-out IS 2.75 against 1.84 for
+shipped `DEFAULTS` (`ens_conformal`): the tuning-half retune does not transfer on this snapshot.
+
+### Result
+No tuning (frozen config). The candidate's point is identical to v3's (median log error unchanged in every cell); only
+the band changes.
+
+| held-out (made > 11-29 10:28) | v3 | `gamma 0, dedup 1` | change |
+|---|---|---|---|
+| interval score | 1.855 | 2.512 | +35.4% (worse), paired CI [−0.072, +0.812] (4 cycles) |
+| paired, per cycle (n 35 / 350 / 515 / 86) | — | — | −0.18 / +0.61 / +0.86 / −0.03 |
+| sensitivity: cycle x day blocks (10) | — | — | paired CI [+0.334, +0.904] (excludes 0, wrong side) |
+| coverage | 0.805 | 0.798 | slightly away from 80% |
+| early / late | 0.070 / 0.125 | 0.020 / 0.182 | wider band (median width 1.38 → 2.11), more late misses |
+| money >3h (n 310): coverage, IS | 0.858, 2.65 | 0.697, 3.40 | late 12% → 30% |
+| level >3h (n 66): coverage, IS | 0.833, 1.89 | 0.697, 3.62 | late 17% → 30% |
+| rep >3h (n 299): coverage, IS | 0.696, 1.15 | 0.890, 1.77 | coverage fixed, but at +53% IS |
+| censored definite misses | 2.6% | 3.5% | worse |
+| reference (not eligible) `tau 0.1` too | 1.855 | 2.447 | +31.9%, paired CI [+0.170, +0.778] |
+| whole 11-29 held-out window (made ≥ 11-21 21:11), IS | 2.628 | 2.659 | +1.2%, paired CI [−0.709, +0.480] (16 cycles) |
+| replay time | 1.14 s | 1.29 s | about the same |
+
+Verdict: **rejected.** The held-out interval score is 35% worse, not 5% better. With cycle blocks the CI includes 0
+(4 cycles), with cycle x day blocks it excludes 0 on the wrong side. Coverage does not move toward 80%. Point error is
+unchanged, so only the main rule fails, and it fails clearly.
+
+Learned: the two earlier "retune wins" were inside one BitNode (BN3, 11-21 → 11-29). Across the BN3 → BN11 switch the
+per-edge ACI step is what keeps the band honest: without it the band is wider on average and still misses late in
+money >3h and level >3h, the cells whose regime changed most. ACI (gamma 0.1) stays. Third snapshot in a row where the
+backtest's tuning-half grid pick differs from the last one (11-27 tau 0.1; 11-29 tau 0.3; now median + track +
+batchAci), so a grid pick from one tuning half is not evidence for a `DEFAULTS` change; F-002's "update `DEFAULTS` only
+through the tuning split" needs a fresh-rows confirmation every time, as done here. Queue item 1 is closed (rejected).
+Next run: queue item 2, the frozen (e) confirmation, on the same fresh rows (made after 2026-11-29 10:28 UTC). The
+live alert in rep >3h (liveCoverage 0.46, last 50) sits in the newest cycle (install 2026-12-07 02:06 UTC); on the full
+held-out window that cell is 0.70.
