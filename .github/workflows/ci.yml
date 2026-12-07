@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -31,7 +31,7 @@ jobs:
       - run: npm test
       # Production (Dockerfile) runs Node 26, so the same checks run there too. One job keeps the required check name "test".
       # test/ci-node-versions.js fails if the Dockerfile's Node major is not tested here.
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
       - name: Parse-check in-game scripts (Node 26)
