@@ -1,7 +1,8 @@
 # External health check for the hosted game. The in-container watchdog can't report the container itself dying, so
 # this runs from GitHub every 30 minutes and keeps issues in sync (see .github/scripts/monitor.js):
 #   incident: game unreachable / check-ins stalled; attention + owner-decision: the latest check-in's attention items.
-# Secrets: BB_TOKEN (optional; without it only /healthz is checked). Variables: BB_URL (optional; defaults to the
+# Secrets: BB_READONLY_TOKEN (optional; without it only /healthz is checked). The read-only token is enough for
+# GET /api/report and cannot run code in the game, so this workflow never holds the full BB_TOKEN. Variables: BB_URL (optional; defaults to the
 # hosted URL). GitHub pauses schedules after 60 days without repo activity; re-enable under Actions if that happens.
 name: Monitor
 on:
@@ -33,6 +34,6 @@ jobs:
       - name: Check game and sync issues
         env:
           BB_URL: ${{ vars.BB_URL }}
-          BB_TOKEN: ${{ secrets.BB_TOKEN }}
+          BB_READONLY_TOKEN: ${{ secrets.BB_READONLY_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/monitor.js

@@ -1,6 +1,7 @@
 // Unit tests for the GitHub-side monitor (.github/scripts/monitor.js): which issues it wants open, and the sync plan.
 import assert from "node:assert/strict";
-import { attentionKey, desiredProblems, planSync, issueBody, STALE_MIN } from "../.github/scripts/monitor.js";
+import fs from "node:fs";
+import { attentionKey, desiredProblems, planSync, issueBody, reportToken, STALE_MIN } from "../.github/scripts/monitor.js";
 
 const report = (attention, extra = {}) => ({ ageMin: 10, stale: false, latest: { ok: true, t: "2026-10-07T00:00:00Z", report: "| r |", attention }, ...extra });
 const issue = (number, key, title = "x") => ({ number, title, body: `<!-- bb-monitor:${key} -->\nbody` });
@@ -68,5 +69,17 @@ assert.deepEqual(plan, { create: [], retitle: [], close: [] });
 
 // Body carries the marker so the next run finds the issue.
 assert.match(issueBody(tele.problems[0]), new RegExp(`<!-- bb-monitor:${teleKey} -->`));
+
+// Report token: the read-only token wins, the full token is only a fallback for manual runs, nothing set means no token.
+assert.equal(reportToken({ BB_READONLY_TOKEN: "ro", BB_TOKEN: "full" }), "ro");
+assert.equal(reportToken({ BB_READONLY_TOKEN: " ro \n" }), "ro");
+assert.equal(reportToken({ BB_TOKEN: "full" }), "full");
+assert.equal(reportToken({ BB_READONLY_TOKEN: "", BB_TOKEN: "full" }), "full");
+assert.equal(reportToken({ BB_READONLY_TOKEN: "  " }), "");
+assert.equal(reportToken({}), "");
+// The workflow hands the monitor only the read-only secret, never the full BB_TOKEN.
+const wf = fs.readFileSync(".github/workflows/monitor.yml", "utf8");
+assert.match(wf, /BB_READONLY_TOKEN:\s*\$\{\{\s*secrets\.BB_READONLY_TOKEN\s*\}\}/);
+assert.doesNotMatch(wf.replace(/^\s*#.*$/gm, ""), /secrets\.BB_TOKEN\b/);
 
 console.log("MONITOR OK");
