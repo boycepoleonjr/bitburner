@@ -734,3 +734,52 @@ this. Lesson for (e)-style ideas: a feature-dependent band needs cluster-aware s
 inherits the clustering as under-coverage. Owner queue is now empty; next run takes backlog item (f), a local-linear-trend
 / change-point base model. Logged `ctx` (homeRam, netRam, income, repRate, hack) is now in 1,899 records, so a full-feature
 (e) is testable later, but it needs its own pre-registration and the cluster fix above.
+
+---
+
+## Run 2026-12-11 — experiment (f): local-linear-trend member with change-point resets
+
+Data: snapshot 2026-12-11 ~13:10 UTC (BN11, install #187 at 2026-12-11 ~09:05 UTC). `/api/ro/read` now caps a read at
+5,000 lines (`tailLines` 1-5000), not 2 MB, so the `pred2.txt` tail holds 2,500 predictions (first 2026-11-27 14:43 UTC,
+last 2026-12-11 12:59 UTC): 1,672 resolved, 804 voided by an install, 24 open, 10 install cycles; `install-log.txt` 186
+lines. New since the 2026-12-09 run: 313 resolved outcomes (resolved at or after 2026-12-09 13:10 UTC), 259 of them made
+after its last prediction (2026-12-09 12:52 UTC), in 3 cycles. Data condition met (>= 150). The owner queue is empty,
+so this run takes backlog item (f). 2,224 of the 2,500 records carry logged `ctx`.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: every base model extrapolates the current rate, so for one target the implied arrival time
+  E_i = made_i + d_i drifts in a consistent direction across its repeated predictions (rep >3h: rates grow with favor
+  and augs, so arrivals keep coming in earlier; money >3h: income ramps after each install). A local-linear-trend
+  Kalman filter on that series estimates the drift b = dE/dt, and the arrival it implies, d* = D_now / (1 - b), is a
+  base model the others lack. Offered to v3's prequential ensemble as one more member (raw `llt` and bias-corrected
+  `llt~`, weighted by out-of-sample loss per cell like every other member), it lowers point error in the long cells
+  and with it the interval score. Change points (RAM purchases, work switches, outliers) reset the slope so a regime
+  change is not extrapolated.
+- Series: for a prediction s, the earlier predictions of the same target (`tkey`) in the same install cycle (same
+  `lastAug`) made within the last 12 h, plus s itself, each with the plain base-model median `preds.med` (logged, known
+  at made time; not v3's point, so there is no feedback). Needs >= 3 points spanning >= 30 min, else no `llt` member
+  for s (the ensemble then works as shipped).
+- Filter (hours, time relative to s.made): state [L, b] (arrival level, drift). Start L = E_0, b = 0, P = diag((σD_0)^2,
+  pb0^2). Step dt: L += b dt; Q = diag((qL D)^2 dt, qb^2 dt), D = the last observed remaining time E_i - made_i.
+  Observation noise R_i = (σ D_i)^2. Frozen constants: σ = 0.15, qL = 0.05, pb0 = 0.5. At s: b clipped to [-3, 0.8];
+  D_now = L - made_s must be > 0 (else no member); d* = D_now / (1 - b).
+- Change point (when `cp` is on), checked at each new point i before the update: reset b = 0 and P_bb = pb0^2 when
+  (a) both points carry `ctx` and homeRam or netRam grew by >= 25%, or the kind's rate (`repRate` for rep, `income` for
+  money, both for level) changed by a factor outside [1/1.5, 1.5]; or (b) the standardized innovation exceeds 3.
+- Implementation in the scratch copy of game/lib/predcal.js: `logPreds` adds `llt` after `med` and `v2` (so `med` and
+  `dispersion` are unchanged) and `llt` joins `FIT_MODELS` (bias correction). Check before scoring: with no `llt`
+  attached, the scratch copy reproduces shipped v3 exactly.
+- Grid (tuning half only, 4 configs): qb in {0.02, 0.1} per sqrt(h) x cp in {off, on}; every v3 option = shipped
+  `DEFAULTS`. Choose the lowest `objective()` of scripts/predictor-backtest.js (interval score + 10 x coverage distance
+  beyond 0.02) on the tuning half. That one config is scored on the held-out half once, whatever its tuning rank
+  against v3. Diagnostic only (not eligible): `llt` alone as the point, median log error per cell.
+- Windows: tuning = predictions made before the snapshot's median `made` (2026-12-05 03:40 UTC; 905 resolved, 6 cycles);
+  held-out = made at or after it (767 resolved, 5 cycles, 460 voided). Rolling-origin replay over the whole snapshot (no
+  look-ahead; the series only uses predictions made before s, which need no outcome). The 259 rows made after
+  2026-12-09 12:52 UTC (never scored by a lab run) are reported separately, not used for the verdict.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
+- Acceptance: the standing rule. The point changes here, so the 10% median-error limit per cell with n >= 30 binds.
+  Caveat stated in advance: 5 held-out cycles, so the cycle CI can only exclude 0 if the candidate wins in nearly every
+  cycle.
