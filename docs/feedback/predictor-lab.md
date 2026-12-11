@@ -783,3 +783,62 @@ so this run takes backlog item (f). 2,224 of the 2,500 records carry logged `ctx
 - Acceptance: the standing rule. The point changes here, so the 10% median-error limit per cell with n >= 30 binds.
   Caveat stated in advance: 5 held-out cycles, so the cycle CI can only exclude 0 if the candidate wins in nearly every
   cycle.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-11 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made ≥ 12-05 03:40) | 767 | 5 | 0.687 [0.56, 0.78] | 0.767 [0.67, 0.84] | 2.13 [1.21, 3.23] | 1.91 [1.22, 2.64] | 0.088 | 0.040 [0.02, 0.21] | −0.22 [−0.90, +0.22] |
+| new since the 12-09 run (made > 12-09 12:52) | 259 | 3 | 0.537 [0.28, 0.60] | 0.637 [0.46, 0.72] | 3.28 [2.49, 6.25] | 2.87 [2.70, 3.59] | 0.117 | 0.059 [0.02, 0.29] | −0.41 [−3.27, +1.11] |
+| 12-09 run's held-out window (made > 11-29 10:28) | 1,491 | 7 | 0.671 [0.57, 0.71] | 0.757 [0.70, 0.78] | 2.73 [1.98, 4.45] | 2.13 [1.64, 2.97] | 0.153 | 0.104 [0.03, 0.24] | −0.60 [−1.57, −0.20] |
+| whole snapshot | 1,651 | 10 | 0.684 [0.61, 0.72] | 0.769 [0.72, 0.80] | 2.66 [2.01, 4.02] | 2.12 [1.65, 2.90] | 0.137 | 0.075 [0.02, 0.19] | −0.54 [−1.34, −0.11] |
+
+Same window as the 2026-12-09 log (made > 11-29 10:28, 313 more rows; this snapshot starts 2026-11-27, 4 days later, so
+warm-up is shorter): v3 coverage 0.771 → 0.757, interval score 1.90 → 2.13, median log error 0.093 → 0.104. Shipped v3
+still beats v2 there with a paired CI that excludes 0. The newest rows are the weak spot: coverage 0.64, driven by
+money 1-3h (0.27, n 49, 71% late) and money >3h (0.41, n 37, 59% late); live liveCoverage agrees (money 1-3h 0.26,
+money >3h 0.58). Held-out v3 cells with n >= 30 outside 70-90%: money 1-3h 0.387 (n 62, late 57%). Censored definite
+misses, held-out: v2 0.4%, v3 4.1%. Replay of 2,500 predictions: 0.8 s.
+`node scripts/predictor-backtest.js` (tuning = made before 2026-12-05 03:40 UTC) picks `halfLifeH 72, gamma 0` (no ACI,
+72 h decay); held-out IS 1.846 against 1.914 for shipped `DEFAULTS` (−3.6%, coverage 0.786). Fifth snapshot in a row
+with a different grid pick; not pre-registered, reported only.
+
+### Result
+Tuning half (objective; v3 2.399, coverage 0.770, IS 2.299): qb 0.02 cp off 2.255; qb 0.02 cp on 2.283; **qb 0.1 cp off
+2.252**; qb 0.1 cp on 2.281. Chosen: `qb 0.1, cp off` (−6.1% objective, −2.0% IS on tuning). The change-point reset was
+worse at both qb. The scratch copy with no `llt` attached reproduced v3 exactly (0 differing predictions). `llt` was
+available for 2,044 of 2,500 predictions; the ensemble gave it a mean weight of 0.10 held-out.
+
+| held-out (made ≥ 12-05 03:40) | v3 | v3 + `llt` member | change |
+|---|---|---|---|
+| interval score | 1.914 | 1.958 | +2.3% (worse), paired CI [+0.001, +0.102] (5 cycles; excludes 0, wrong side) |
+| paired, per cycle (n 176 / 186 / 329 / 39 / 37) | — | — | +0.05 / +0.13 / +0.01 / −0.03 / +0.00 |
+| sensitivity: cycle x day blocks (9) | — | — | paired CI [−0.056, +0.117] |
+| coverage | 0.767 | 0.730 | away from 80% |
+| early / late | 0.106 / 0.128 | 0.128 / 0.142 | more misses both sides |
+| median log error, overall | 0.040 | 0.044 | +10% (cells below improve; the overall mix shifts) |
+| rep >3h (n 292): coverage, IS, median err | 0.836, 0.885, 0.016 | 0.784, 0.974, 0.013 | IS +10%, err −19% |
+| rep 1-3h (n 104) | 0.779, 1.41, 0.011 | 0.683, 1.53, 0.010 | IS +9%, err −9%, early 15% → 23% |
+| rep 20-60m (n 51) | 0.824, 1.04, 0.012 | 0.765, 1.13, 0.010 | IS +9%, err −17% |
+| money >3h (n 159) | 0.730, 2.22, 0.527 | 0.717, 2.29, 0.496 | IS +3%, err −6% |
+| money 1-3h (n 62) | 0.387, 6.59, 1.138 | 0.419, 6.30, 1.042 | IS −4%, err −8% |
+| rep <20m (n 31) | 0.839, 0.96, 0.038 | 0.806, 0.97, 0.038 | about the same |
+| censored definite misses | 4.1% | 1.7% | better |
+| new rows (made > 12-09 12:52), IS | 2.870 | 2.843 | −0.9%, paired CI [−0.033, +0.003] (3 cycles) |
+| tuning half, IS | 2.299 | 2.252 | −2.0% (selection window) |
+| replay time | 0.81 s | 0.79 s + series filter (~0.1 s) | about the same |
+
+Verdict: **rejected.** The held-out interval score is 2.3% worse, not 5% better, and its cycle CI excludes 0 on the
+wrong side. Coverage moves away from 80% (0.77 → 0.73). The point rule alone would pass: median log error gets worse in
+no held-out cell with n >= 30 and improves in five of six (rep >3h −19%, rep 20-60m −17%, money 1-3h −8%, money >3h −6%).
+
+Learned: the drift in a target's arrival series is real information for the point. `llt` alone beats the base median
+in money >3h (median log error 0.81 vs 0.87) and money 1-3h (0.48 vs 1.53), and a 10% ensemble weight trims the point
+error of every long cell. But in the rep cells, where v3's point error is already about 1%, the band is a stack of
+honest residuals from a point that did not have the member; the sharper point shifts the residual distribution, the
+early edge tightens, and early misses rise (rep 1-3h 15% → 23%). The band's ACI step catches up only after the misses.
+The change-point reset (ctx RAM / rate jumps, 3-sigma innovations) never helped on tuning: with predictions every
+~20 min, a 3-sigma outlier reset throws away the slope just when a ramp starts. Two follow-ups, each needing its own
+pre-registration, not results: (1) money only: the `llt` member restricted to kind money, where the base models miss
+late most (money 1-3h coverage 0.39 held-out, 0.26 live) and the band rule hurt least; (2) `llt` as a band feature
+(skew the band toward the drift direction) rather than a point member. Next backlog item: (g) ensemble weights by
+recent pinball loss with a forgetting factor.
