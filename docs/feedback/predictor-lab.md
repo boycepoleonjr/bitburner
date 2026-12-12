@@ -878,3 +878,65 @@ The owner queue is empty; (f) was tried last run, so this run takes backlog item
   bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
   censored definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
 - Acceptance: the standing rule. The point changes here, so the 10% median-error limit per cell with n >= 30 binds.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-12 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made ≥ 12-06 10:45) | 747 | 13 | 0.645 [0.53, 0.69] | 0.739 [0.65, 0.76] | 2.98 [2.22, 5.43] | 2.73 [2.14, 4.96] | 0.131 | 0.113 [0.03, 0.40] | −0.25 [−1.15, +0.33] |
+| new since the 12-11 run (made > 12-11 12:59) | 144 | 9 | 0.632 [0.46, 0.74] | 0.701 [0.49, 0.76] | 4.98 [3.68, 9.59] | 4.50 [2.76, 10.40] | 0.469 | 0.397 [0.33, 1.00] | −0.48 [−1.86, +2.05] |
+| 12-11 run's held-out window (made ≥ 12-05 03:40) | 923 | 14 | 0.683 [0.57, 0.76] | 0.772 [0.69, 0.83] | 2.61 [1.85, 4.57] | 2.40 [1.74, 4.11] | 0.117 | 0.093 [0.03, 0.35] | −0.22 [−0.90, +0.21] |
+| whole snapshot | 1,648 | 17 | 0.671 [0.58, 0.71] | 0.802 [0.69, 0.87] | 2.93 [2.22, 4.80] | 2.58 [1.84, 4.37] | 0.178 | 0.121 [0.05, 0.33] | −0.36 [−0.80, +0.01] |
+
+Same window as the 2026-12-11 log (made ≥ 12-05 03:40, 156 more rows; this snapshot starts 2 days later): v3 coverage
+0.767 → 0.772, interval score 1.91 → 2.40, median log error 0.040 → 0.093. The rise comes from the newest rows (IS 4.50,
+median log error 0.40): the NeuroFlux install loop gives 1-3 h cycles, and money and rep targets made in one cycle
+resolve against a reset economy in the next. Held-out v3 cells with n >= 30 outside 70-90%: money 1-3h 0.344 (n 64,
+late 58%). Censored definite misses, held-out: v2 0.4%, v3 4.0% (all in level: 13.4% of 142 voided level predictions).
+Replay of 2,453 predictions: 0.7 s.
+`node scripts/predictor-backtest.js` (tuning = made before 2026-12-06 10:45 UTC) picks `halfLifeH 72` (everything else
+as shipped); held-out IS 2.99 against 2.73 for shipped `DEFAULTS` (`ens_conformal`). Sixth snapshot in a row with a
+different grid pick, and it loses held-out again: `DEFAULTS` stay. Reported only (not pre-registered): `ens_cycle`
+held-out IS 2.59 (−5%), coverage 0.71; (d) was rejected on 2026-11-27.
+
+### Result
+Tuning half (objective; v3 2.808, coverage 0.855, IS 2.462): **H 6 h 2.577** (coverage 0.831, IS 2.464); H 24 h 2.771
+(0.851, 2.458); H 72 h 2.758 (0.850, 2.456). Chosen: `memberHalfLifeH 6`. The win on tuning came entirely from the
+coverage penalty (a narrower band, 0.855 → 0.831); the tuning interval score was flat (+0.1%). The scratch copy with
+`memberHalfLifeH 0` reproduced v3 exactly (0 differing predictions).
+
+| held-out (made ≥ 12-06 10:45) | v3 | v3 + member-loss forgetting (H 6 h) | change |
+|---|---|---|---|
+| interval score | 2.730 | 2.981 | +9.2% (worse), paired CI [+0.020, +0.393] (13 cycles; excludes 0, wrong side) |
+| paired, per cycle (largest: n 186 / 329 / 39 / 49 / 44 / 41) | — | — | +0.17 / +0.36 / +1.00 / +0.02 / +0.03 / −0.10 |
+| sensitivity: cycle x day blocks | — | — | paired CI [+0.083, +0.404] |
+| coverage | 0.739 | 0.736 | slightly away from 80% |
+| early / late | 0.129 / 0.133 | 0.130 / 0.134 | about the same |
+| median log error, overall | 0.113 | 0.141 | +25% (mix shift; no cell with n >= 30 worse by more than 5%) |
+| money >3h (n 102): coverage, IS, median err | 0.765, 4.09, 0.552 | 0.745, 5.23, 0.458 | err −17%, but IS +28%, late 18% → 22% |
+| money 1-3h (n 64) | 0.344, 7.61, 1.253 | 0.375, 7.91, 1.208 | err −4%, IS +4% |
+| money 20-60m (n 44) | 0.795, 4.20, 0.775 | 0.750, 4.72, 0.681 | err −12%, IS +12% |
+| money <20m (n 49) | 0.796, 4.15, 0.536 | 0.776, 4.84, 0.537 | IS +17% |
+| rep >3h (n 235) | 0.779, 1.18, 0.017 | 0.787, 1.17, 0.015 | IS −2%, err −12% |
+| rep 1-3h (n 127) | 0.732, 1.93, 0.024 | 0.748, 1.92, 0.022 | about the same |
+| rep 20-60m (n 69), rep <20m (n 36) | 0.768 / 0.833 | 0.768 / 0.833 | unchanged (IS within 1%) |
+| censored definite misses | 4.0% | 12.0% | +8 points (level: 13.4% → 39.4% of 142) |
+| new rows (made > 12-11 12:59), IS | 4.497 | 4.490 | −0.2%, paired CI [−0.226, +0.222] (9 cycles) |
+| reference, not eligible: H 24 h / H 72 h held-out IS | 2.730 | 2.953 / 2.752 | +8.2% [+0.015, +0.360] / +0.8% [−0.012, +0.131] |
+| replay time | 0.73 s | 0.79 s | about the same |
+
+Verdict: **rejected.** The held-out interval score is 9% worse instead of 5% better, with a cycle CI that excludes 0 on
+the wrong side; coverage does not move toward 80%; censored definite misses triple. The per-cell point rule alone would
+pass (money point error improves in three of four money cells).
+
+Learned: forgetting member losses makes the weights chase the member that was best in the last few hours. In money
+that lowers point error but makes the point jump at each install, and the band (built from honest residuals of the old,
+smoother point) is then too narrow for the new residuals, so the interval score rises even where the point improves.
+In level, which has few resolved outcomes per cycle and most predictions voided by an install, fast forgetting leaves
+the weights on the last few outcomes and the band ends before the install far more often. Slower forgetting (72 h)
+converges to shipped v3. Equal weighting over the 400-outcome window is the better choice for this ensemble; the
+ensemble weights are not where v3's error comes from. All seven backlog items have now been tried once; none passed the
+standing rule. Where the error is: money 1-3h and >3h (late misses, point error 0.5-1.3 in log units, i.e. off by a
+factor of 1.6-3.5), and the short NeuroFlux install cycles. Candidate next steps, each needing its own pre-registration:
+(1) the money-only `llt` member from the 2026-12-11 run (the point gain there came with a smaller band penalty than here);
+(2) for money, condition on the install schedule: an ETA that lands after the next expected install is mostly voided,
+so the band could be cut at the expected install time and the prediction marked "after install" instead.
