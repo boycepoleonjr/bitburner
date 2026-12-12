@@ -842,3 +842,39 @@ pre-registration, not results: (1) money only: the `llt` member restricted to ki
 late most (money 1-3h coverage 0.39 held-out, 0.26 live) and the band rule hurt least; (2) `llt` as a band feature
 (skew the band toward the drift direction) rather than a point member. Next backlog item: (g) ensemble weights by
 recent pinball loss with a forgetting factor.
+
+---
+
+## Run 2026-12-12 — experiment (g): ensemble weights by recent loss with a forgetting factor
+
+Data: snapshot 2026-12-12 ~13:10 UTC (BN11, install #197 at 2026-12-12 09:19 UTC). `pred2.txt` tail (5,000-line cap):
+2,453 predictions (first 2026-11-29 08:11 UTC, last 2026-12-12 12:53 UTC), 1,654 resolved, 793 voided by an install,
+6 open, 19 install cycles; `install-log.txt` 196 lines (10 installs since the last run, most of them "stalled:
+NeuroFlux" installs 1-3 h apart). New since the 2026-12-11 run: 156 resolved outcomes (resolved at or after 2026-12-11
+13:10 UTC), 144 of them made after its last prediction (2026-12-11 12:59 UTC), in 9 cycles. Data condition met (>= 150).
+The owner queue is empty; (f) was tried last run, so this run takes backlog item (g). 2,439 records carry logged `ctx`.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: v3 weights each ensemble member by its mean prequential |log error| over the last 400 outcomes of the
+  cell, all weighted equally (`halfLifeH 0`). In rep >3h (1,273 live outcomes) that window spans days and several
+  regimes (BitNode switch, Daedalus, the current 1-3 h NeuroFlux install loop), so the weights follow the member that
+  was best on average, not the one that is best now. Forgetting old losses lets the weights move to the member that
+  fits the current regime, which lowers point error in the cells with regime churn and, through the honest residuals,
+  the interval score. The band and the bias corrections are left exactly as shipped (the existing `halfLifeH` decays
+  both band and members and lost on earlier tuning halves; this candidate decays only the member losses).
+- Candidate (pure predcal.js change, scratch copy): new option `memberHalfLifeH` (0 = off = shipped). In `fitCell` the
+  member loss becomes L_m = sum_i w_i |e_im| / sum_i w_i with w_i = 2^(-(now - made_i) / (memberHalfLifeH h)), over the
+  same outcomes (same 400 window, same `minModelN` count rule). |e| is 2 x the pinball loss at level 0.5, so tau keeps
+  its scale (`tau 0.3` unchanged). Everything else = shipped `DEFAULTS`. Check before scoring: with
+  `memberHalfLifeH 0` the scratch copy reproduces shipped v3 exactly.
+- Grid (tuning half only, 3 configs): `memberHalfLifeH` in {6, 24, 72} h. Choose the lowest `objective()` of
+  scripts/predictor-backtest.js (interval score + 10 x coverage distance beyond 0.02) on the tuning half. That one
+  config is scored on the held-out half once, whatever its tuning rank against v3.
+- Windows: tuning = predictions made before the snapshot's median `made` (2026-12-06 10:45 UTC; 907 resolved, 5 cycles);
+  held-out = made at or after it (747 resolved, 13 cycles, 474 voided). Rolling-origin replay over the whole snapshot (no
+  look-ahead). The 144 rows made after 2026-12-11 12:59 UTC (never scored by a lab run) are reported separately, not
+  used for the verdict.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
+- Acceptance: the standing rule. The point changes here, so the 10% median-error limit per cell with n >= 30 binds.
