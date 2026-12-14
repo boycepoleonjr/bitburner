@@ -940,3 +940,37 @@ factor of 1.6-3.5), and the short NeuroFlux install cycles. Candidate next steps
 (1) the money-only `llt` member from the 2026-12-11 run (the point gain there came with a smaller band penalty than here);
 (2) for money, condition on the install schedule: an ETA that lands after the next expected install is mostly voided,
 so the band could be cut at the expected install time and the prediction marked "after install" instead.
+
+---
+
+## Run 2026-12-14 — follow-up (f1): money-only local-linear-trend member, frozen
+
+Data: snapshot 2026-12-14 ~13:10 UTC (BN11, install #202 at 2026-12-13 ~14:50 UTC, a 22 h cycle so far). `pred2.txt`
+tail (5,000-line cap): 2,497 predictions (first 2026-12-02 02:10 UTC, last 2026-12-14 12:51 UTC), 1,603 resolved,
+759 voided by an install, 135 open, 22 install cycles; `install-log.txt` 201 lines. New since the 2026-12-12 run:
+213 resolved outcomes (resolved at or after 2026-12-12 13:10 UTC), 209 of them made after its last prediction
+(2026-12-12 12:53 UTC), in 4 cycles. Data condition met (>= 150). The owner queue is empty and all seven backlog items
+have been tried, with no owner pick yet among the follow-ups listed in PR #80. This run takes the first follow-up named
+in the log: (1) of the 2026-12-12 entry, the `llt` member from experiment (f) restricted to kind money.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: experiment (f) showed that the drift of a target's implied arrival time carries point information, and
+  that the harm came from the rep cells (point error already ~1%, the sharper point moved the honest residuals and the
+  early edge). Offering the `llt` member to money predictions only, where the base models miss late most, keeps the
+  point gain (money 1-3h and >3h) without the rep band penalty, and lowers the interval score.
+- Candidate: exactly experiment (f) as chosen on 2026-12-11 (`qb 0.1`, change points off, σ 0.15, qL 0.05, pb0 0.5,
+  series = same `tkey`, same `lastAug`, made within the last 12 h, >= 3 points spanning >= 30 min, b clipped to
+  [-3, 0.8], D_now > 0), with one change fixed in advance: the member is attached only when kind = money. Rep and level
+  predictions get no `llt` and are therefore identical to shipped v3. Every other option = shipped `DEFAULTS`. No grid:
+  nothing is tuned in this run. Check before scoring: with no `llt` attached the scratch copy reproduces shipped v3.
+- Windows. Primary held-out (the verdict) = predictions made after 2026-12-11 12:59 UTC, the last prediction of the run
+  that proposed this follow-up, so the idea was formed without these rows (358 resolved, 13 cycles, 165 money; money
+  cells <20m 29, 20-60m 36, 1-3h 40, >3h 60). Secondary (reported, not for the verdict): the median split of this
+  snapshot (made >= 2026-12-08 03:00 UTC; 821 resolved, 16 cycles), which overlaps the window the idea came from, and the
+  tuning half (made before it). Rolling-origin replay over the whole snapshot (no look-ahead).
+- Metric: interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block bootstrap
+  over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage, censored
+  definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
+- Acceptance: the standing rule on the primary held-out rows (all kinds, so the rep and level rows dilute any money
+  gain), and censored definite misses do not rise by more than 2 points. Caveat stated in advance: only money rows can
+  change, about 46% of the primary rows, so a 5% overall gain needs about 11% on money.
