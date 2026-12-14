@@ -974,3 +974,61 @@ in the log: (1) of the 2026-12-12 entry, the `llt` member from experiment (f) re
 - Acceptance: the standing rule on the primary held-out rows (all kinds, so the rep and level rows dilute any money
   gain), and censored definite misses do not rise by more than 2 points. Caveat stated in advance: only money rows can
   change, about 46% of the primary rows, so a 5% overall gain needs about 11% on money.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-14 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| primary held-out (made > 12-11 12:59) | 358 | 13 | 0.659 [0.55, 0.75] | 0.771 [0.65, 0.82] | 4.45 [3.77, 6.24] | 3.63 [2.79, 6.29] | 0.425 | 0.395 [0.32, 0.56] | −0.83 [−1.37, +0.19] |
+| new since the 12-12 run (made > 12-12 12:53) | 209 | 4 | 0.670 [0.58, 0.81] | 0.804 [0.67, 0.85] | 4.10 [3.70, 5.75] | 3.02 [2.60, 4.80] | 0.393 | 0.394 [0.09, 0.71] | −1.08 [−1.62, −0.93] |
+| median split held-out (made ≥ 12-08 03:00) | 821 | 16 | 0.657 [0.59, 0.73] | 0.753 [0.69, 0.81] | 3.50 [2.87, 5.03] | 2.81 [2.27, 4.23] | 0.249 | 0.225 [0.07, 0.44] | −0.69 [−1.21, −0.22] |
+| whole snapshot | 1,599 | 22 | 0.695 [0.63, 0.73] | 0.705 [0.59, 0.76] | 2.67 [2.15, 3.99] | 3.09 [2.32, 3.97] | 0.144 | 0.135 [0.04, 0.36] | +0.43 [−0.77, +1.28] |
+
+Same window as the 2026-12-12 log's "new since the 12-11 run" (made > 12-11 12:59, now 358 rows instead of 144): v3
+coverage 0.701 → 0.771, interval score 4.50 → 3.63, median log error 0.397 → 0.395. The tuning half (made before
+12-08 03:00, 3 cycles) is the weak window of this snapshot: v3 coverage 0.654, IS 3.39 against v2's 1.81. Held-out
+(median split) v3 cells with n >= 30 outside 70-90%: money 1-3h 0.622 (n 90, late 30%), money >3h 0.678 (n 152). On
+the primary rows: rep 1-3h 0.689 (n 61). rep >3h is 0.269 there (n 26, early 46%, late 27%, over 5 cycles); live
+liveCoverage has it at 0.30 in the current long cycle (install #202, 22 h, Sector-12 hacking contracts). Censored definite misses,
+median-split held-out: v2 1.0%, v3 11.9%. Replay of 2,497 predictions: 0.7 s.
+`node scripts/predictor-backtest.js` (tuning = made before 12-08 03:00) picks `pointMode median, gamma 0.03, dedup 1,
+batchAci` (no `halfLifeH`); held-out IS 3.61 against 2.81 for shipped `DEFAULTS` (+29%). Seventh snapshot in a row with
+a different grid pick, and it loses held-out again: `DEFAULTS` stay. Reported only.
+
+### Result
+No tuning (frozen). The scratch copy with no `llt` attached reproduced shipped v3 exactly (0 differing predictions of
+2,497). `llt` was attached to 883 money predictions; the ensemble gave it a mean weight of 0.10 on primary money rows.
+
+| primary held-out (made > 12-11 12:59) | v3 | v3 + money-only `llt` | change |
+|---|---|---|---|
+| interval score | 3.625 | 3.591 | −0.9%, paired CI [−0.077, −0.006] (13 cycles; excludes 0, far below 5%) |
+| paired, per cycle (largest: n 141 / 44 / 43 / 41 / 37 / 28) | — | — | −0.04 / −0.01 / +0.01 / 0.00 / −0.02 / −0.01 |
+| sensitivity: cycle x day blocks (14) | — | — | paired CI [−0.071, −0.007] |
+| coverage | 0.771 | 0.777 | +0.006 toward 80% |
+| early / late | 0.145 / 0.084 | 0.140 / 0.084 | slightly fewer early misses |
+| median log error, overall | 0.395 | 0.437 | +11% (mix shift; no cell with n >= 30 worse by more than 4%) |
+| money >3h (n 60): coverage, IS, median err | 0.800, 6.42, 1.212 | 0.800, 6.38, 1.177 | IS −0.7%, err −3% |
+| money 1-3h (n 40) | 0.850, 4.00, 0.618 | 0.875, 3.92, 0.640 | IS −2%, err +4% |
+| money 20-60m (n 36) | 0.778, 4.50, 0.780 | 0.778, 4.32, 0.770 | IS −4%, err −1% |
+| money <20m (n 29, below the n >= 30 rule) | 0.793, 4.83, 0.488 | 0.828, 4.74, 0.576 | IS −2%, err +18% |
+| rep and level cells | — | — | identical (no `llt` attached) |
+| censored definite misses | 2.1% | 2.1% | unchanged |
+| new rows (made > 12-12 12:53), IS | 3.022 | 2.996 | −0.9%, paired CI [−0.042, +0.052] (4 cycles) |
+| median split held-out (made ≥ 12-08 03:00), IS | 2.808 | 2.783 | −0.9%, paired CI [−0.044, −0.009] (16 cycles) |
+| tuning half (made < 12-08 03:00), IS | 3.393 | 3.338 | −1.6%, paired CI [−0.085, +0.007] (3 cycles) |
+| replay time | 0.69 s | 0.66 s + series filter (~0.1 s) | about the same |
+
+Verdict: **rejected.** The held-out interval score improves by 0.9%, not 5%. Its cycle CI excludes 0, and the sign is
+the same in every window (−0.9% to −1.6%), so the gain is real but small. Coverage moves slightly toward 80%, censored
+misses are unchanged, and the point rule holds on every cell with n >= 30. Only the size rule fails.
+
+Learned: restricting `llt` to money removed the rep band penalty that sank (f) (rep rows are unchanged by design), but
+the money gain is small: about −2% interval score on money rows, so at most −1% overall. Money error is not mostly
+drift. On the primary rows, `llt` alone beats the base median in money <20m (median log error 0.80 vs 2.18) and
+20-60m (0.61 vs 0.73), but loses in 1-3h (0.73 vs 0.39) and ties in >3h (1.03 vs 1.00). The ensemble already finds the
+best short-horizon member, so a 10% weight changes little. Money >3h median log error is 1.2 (off by a factor of 3.3)
+under every model: arrivals that far out are set by events (installs, RAM purchases, work switches), not by any trend
+in the rate. No point-side candidate so far ((a), (f), (g), this one) has improved the held-out interval score by more
+than 1%. The larger lever is the band's response to regime changes (live rep >3h 0.30 after the switch from the
+NeuroFlux loop to a long cycle). Next, each
+needing its own pre-registration: (2) of the 2026-12-12 entry (money ETAs that respect the install schedule), or a
+regime-switch band reset keyed on cycle length.
