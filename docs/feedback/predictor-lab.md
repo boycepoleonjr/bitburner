@@ -1096,7 +1096,7 @@ the cap, or fewer than 8 earlier cycles longer than the current one). It only ev
 
 | primary (made ≥ 12-11 04:05) | v3 | v3 + install-schedule cap | change |
 |---|---|---|---|
-| interval score | 3.056 | 3.027 | −1.0%, paired CI [−0.061, −0.003] (15 cycles with money rows; excludes 0, far below 5%) |
+| interval score | 3.056 | 3.027 | −1.0%, paired CI [−0.061, −0.003] (15 cycles with resolved rows; excludes 0, far below 5%) |
 | sensitivity: cycle x day blocks (18) | — | — | paired CI [−0.057, −0.007] |
 | coverage | 0.775 | 0.775 | unchanged |
 | median log error, every cell | — | — | unchanged (point untouched) |
