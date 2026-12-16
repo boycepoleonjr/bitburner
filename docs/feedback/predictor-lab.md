@@ -1032,3 +1032,40 @@ than 1%. The larger lever is the band's response to regime changes (live rep >3h
 NeuroFlux loop to a long cycle). Next, each
 needing its own pre-registration: (2) of the 2026-12-12 entry (money ETAs that respect the install schedule), or a
 regime-switch band reset keyed on cycle length.
+
+---
+
+## Run 2026-12-16 — follow-up (2): money band capped at the install schedule, frozen
+
+Data: snapshot 2026-12-16 ~13:15 UTC (BN11). `pred2.txt` tail (5,000-line cap): 2,489 predictions (first 2026-12-04
+17:25 UTC, last 2026-12-16 12:49 UTC), 1,512 resolved, 843 voided by an install, 134 open, 22 install cycles;
+`install-log.txt` 202 lines. New since the 2026-12-14 run: 286 resolved outcomes (resolved at or after 2026-12-14
+13:10 UTC); 249 resolved rows were made after its last prediction (2026-12-14 12:51 UTC), but in only 2 install
+cycles. Data condition met (>= 150). The owner queue is empty and all seven backlog items have been tried, with no owner
+pick among the follow-ups in PRs #80/#81. This run takes the next follow-up named in the log: (2) of the 2026-12-12
+entry, money ETAs that respect the install schedule. (The 2026-12-15 run, if any, left no log entry.)
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: a money target can only resolve before the next install (after it, money resets and the prediction is
+  voided). v3's money band ignores that: in money 1-3h and >3h its upper edge often lies past any plausible install,
+  so the band is wider than the outcomes it can ever be scored on. Capping the upper edge of money bands at a high
+  quantile of the time left in the current install cycle (estimated from earlier cycles only) removes that dead width
+  and lowers the interval score. The cost shows up in voided predictions: a band that now ends before the install that
+  voided it is a definite miss, so the censored-miss limit below binds.
+- Candidate (a pure post-processing layer on v3's output; v3's own replay, ACI and honest residuals are untouched, so
+  the point is unchanged): for a money prediction s with v3 band [lo, hi] and point d, take the last K = 30 install
+  cycles completed before s.made (lengths from `install-log.txt` t values), keep those longer than s.sinceAug, and take
+  R = the q = 0.9 quantile of (length − sinceAug) over them (linear interpolation). If at least 8 such cycles exist and
+  R < hi: hi' = max(d, R). Otherwise the band is unchanged. Rep and level are unchanged. Constants K 30, q 0.9, min 8
+  are fixed here from first principles (q = the band's 90% upper edge), not from data. No grid: nothing is tuned.
+- Windows. Primary (the verdict): the median split of this snapshot, made >= 2026-12-11 04:05 UTC (later half). This
+  overlaps windows earlier runs scored with other candidates, but no constant of this candidate was chosen on any data.
+  Secondary: rows made after 2026-12-14 12:51 UTC (never scored by a lab run; only 2 cycles, so its cycle CI is not
+  informative and the cycle x UTC day blocks are reported instead) and the earlier half. Rolling-origin replay over
+  the whole snapshot (no look-ahead; the cap uses only installs before s.made).
+- Metric: interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block bootstrap
+  over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket (unchanged by design),
+  coverage, censored definite misses (overall and money), replay time. Sensitivity: blocks = install cycle x UTC day.
+- Acceptance: the standing rule on the primary rows (all kinds; only money rows can change), and censored definite
+  misses do not rise by more than 2 points overall. Caveat stated in advance: money is about 40% of resolved rows, so a
+  5% overall gain needs about 12% on money.
