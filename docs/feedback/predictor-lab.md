@@ -1069,3 +1069,54 @@ entry, money ETAs that respect the install schedule. (The 2026-12-15 run, if any
 - Acceptance: the standing rule on the primary rows (all kinds; only money rows can change), and censored definite
   misses do not rise by more than 2 points overall. Caveat stated in advance: money is about 40% of resolved rows, so a
   5% overall gain needs about 12% on money.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-16 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS | v2 median log err | v3 median log err | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| primary: median split held-out (made ≥ 12-11 04:05) | 725 | 19 | 0.639 [0.58, 0.70] | 0.775 [0.66, 0.82] | 3.50 | 3.06 | 0.274 | 0.288 | −0.45 [−0.98, +0.11] |
+| 12-14 run's primary window (made > 12-11 12:59) | 643 | 18 | 0.650 [0.59, 0.72] | 0.793 [0.68, 0.83] | 3.39 | 2.97 | 0.282 | 0.287 | −0.43 [−0.96, +0.16] |
+| new since the 12-14 run (made > 12-14 12:51) | 249 | 2 | 0.627 [0.60, 0.63] | 0.851 [0.77, 0.86] | 1.88 | 1.44 | 0.102 | 0.058 | −0.44 [−1.97, −0.19] |
+| earlier half (made < 12-11 04:05) | 737 | 4 | 0.729 [0.64, 0.84] | 0.646 [0.44, 0.76] | 1.78 | 2.53 | 0.071 | 0.028 | +0.68 [−0.28, +2.31] |
+| whole snapshot | 1,462 | 22 | 0.686 [0.62, 0.76] | 0.710 [0.60, 0.79] | 2.61 | 2.79 | 0.134 | 0.124 | +0.12 [−0.58, +0.96] |
+
+Same window as the 2026-12-14 log's primary (made > 12-11 12:59, now 643 rows instead of 358): v3 coverage 0.771 →
+0.793, interval score 3.63 → 2.97, median log error 0.395 → 0.287. Held-out (median split) v3 cells with n >= 30
+outside 70-90%: level >3h 0.509 (n 57, late 39%). On the newest rows level >3h is 0.385 (n 39, late 56%): the
+hacking-level ETA keeps landing late in the current 31 h cycle. Censored definite misses, held-out: v2 6.0%, v3 1.8%.
+Live (pred-calib liveCoverage, last 50, 2026-12-16 ~12:40 UTC): level >3h 0.54, level 1-3h 0.96, level 20-60m 0.94,
+rep >3h 1.00, all flagged (the check-in attention line says the same); v3 has not fallen back to v2. Replay of 2,489
+predictions: 0.6 s.
+`node scripts/predictor-backtest.js` (tuning = made before 12-11 04:05) picks `gamma 0.1, dedup 1, tau 0.1`; held-out
+IS 3.31 against 3.06 for shipped `DEFAULTS` (+8%). Eighth snapshot in a row with a different grid pick, and it loses
+held-out again: `DEFAULTS` stay. Reported only: `median_conformal` held-out IS 2.95 (−3.6%), coverage 0.800.
+
+### Result
+No tuning (frozen). The cap applied to 328 of 1,001 money predictions in the snapshot (the rest had hi already inside
+the cap, or fewer than 8 earlier cycles longer than the current one). It only ever bit in money >3h.
+
+| primary (made ≥ 12-11 04:05) | v3 | v3 + install-schedule cap | change |
+|---|---|---|---|
+| interval score | 3.056 | 3.027 | −1.0%, paired CI [−0.061, −0.003] (15 cycles with money rows; excludes 0, far below 5%) |
+| sensitivity: cycle x day blocks (18) | — | — | paired CI [−0.057, −0.007] |
+| coverage | 0.775 | 0.775 | unchanged |
+| median log error, every cell | — | — | unchanged (point untouched) |
+| money >3h (n 118): coverage, IS | 0.788, 5.42 | 0.788, 5.24 | IS −3.4%, no new misses |
+| other money cells, rep, level | — | — | identical |
+| censored definite misses (all / money) | 1.8% / 2.1% | 1.8% / 2.1% | unchanged |
+| new rows (made > 12-14 12:51), IS | 1.435 | 1.426 | −0.6%, cycle x day CI [−0.063, 0.000] (2 cycles) |
+| 12-14 primary window (made > 12-11 12:59), IS | 2.967 | 2.934 | −1.1%, paired CI [−0.070, −0.004] |
+| earlier half, IS / coverage | 2.530 / 0.646 | 2.437 / 0.626 | −3.7%, CI [−0.205, 0.000]; money >3h coverage 0.50 → 0.41 (late 45% → 54%) |
+| replay time | 0.62 s | + 6 ms | about the same |
+
+Verdict: **rejected.** The interval score improves by 1.0%, not 5%. The CI excludes 0 and the sign is the same in
+every window, so the gain is real but small, as with the money-only `llt` member. Coverage does not move. Censored
+misses are unchanged. The point rule holds by design.
+
+Learned: the dead width above the next install is small in money >3h (IS −3.4%) and absent elsewhere. A q 0.9 cap
+gives up coverage in the earlier half (money >3h 0.50 → 0.41): there the installs came later than the last 30 cycles
+said, and the actuals landed past the cap. Cycle lengths in BN11 range from 1 h (NeuroFlux loop) to 31 h, so a
+cycle-length quantile is a weak clock. Five point- or band-side money candidates have now each moved the held-out
+interval score by 1% or less. The money cells are not where the next gain is. The cell that keeps failing in every
+window and live is level >3h (the destroy-side ETA): coverage 0.39-0.54, 39-56% late. Candidate next step, needing
+its own pre-registration: a level-specific band or point (hacking level grows with installs and aug multipliers, so the
+rate extrapolation runs early); e.g. a member that fits ln(level) against ln(time since install) per cycle.
