@@ -1171,7 +1171,8 @@ end of the 2026-12-16 entry.
 | earlier half (made < 12-13 14:27) | 815 | 15 | 0.654 [0.56, 0.71] | 0.784 [0.69, 0.84] | 3.12 | 3.12 [2.46, 4.80] | 0.136 | 0.138 [0.07, 0.38] | 0.00 [−1.02, +0.45] |
 | whole snapshot | 1,514 | 18 | 0.676 [0.63, 0.71] | 0.820 [0.76, 0.86] | 2.73 | 2.54 [1.93, 3.53] | 0.144 | 0.134 [0.06, 0.39] | −0.19 [−0.66, +0.18] |
 
-"cycles" counts install cycles with resolved rows (the backtest's 4 blocks include one cycle whose rows are v2-only).
+"cycles" counts install cycles with resolved rows. The pre-registration's "4 install cycles" was the backtest's block
+count, which includes the cycle that ended at 12-13 14:50 (its held-out rows were all voided); 3 have resolved rows.
 Same window as the 2026-12-16 log's primary (made ≥ 12-11 04:05, now 997 rows instead of 725): v3 coverage 0.775 →
 0.818, interval score 3.06 → 2.58, median log error 0.288 → 0.188. Held-out (median split) v3 cells with n >= 30
 outside 70-90%: level >3h 0.556 (n 63, late 35%), rep 1-3h 1.00 (n 80), rep 20-60m 1.00 (n 41). Censored definite
