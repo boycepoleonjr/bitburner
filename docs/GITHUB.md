@@ -26,8 +26,9 @@ Do these after the PR that adds the files above is merged.
 2. **Railway: Wait for CI**: Railway → project bitburner → service game → Settings → Source → turn on **Wait for CI**
    (it appears once `ci.yml` is on main). Then a main commit deploys only after CI passes; a failed run skips the deploy.
    If the toggle is missing, accept the Railway GitHub App's updated permissions at https://github.com/settings/installations.
-3. **Monitor secret**: Settings → Secrets and variables → Actions → New repository secret `BB_TOKEN` (same value as the
-   Railway variable). Without it the monitor only checks `/healthz`. Optional variable `BB_URL` if the host changes.
+3. **Monitor secret**: Settings → Secrets and variables → Actions → New repository secret `BB_READONLY_TOKEN` (same
+   value as the Railway variable `BB_READONLY_TOKEN`; the monitor only needs the read-only token, never the full
+   `BB_TOKEN`). Without it the monitor only checks `/healthz`. Optional variable `BB_URL` if the host changes.
    Then Actions → Monitor → Run workflow once to check it works.
 4. **Secret scanning**: Settings → Advanced Security → make sure **Secret Protection** and **Push protection** are
    enabled (free on public repos). A full-history grep for common token patterns found nothing on 2026-10-07.

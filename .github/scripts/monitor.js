@@ -2,10 +2,10 @@
 // The in-container watchdog cannot report the container itself dying, so this runs on GitHub's side and keeps one
 // open issue per problem:
 //   incident        hosted game unreachable (/healthz), or its scheduled check-ins have stalled
-//   attention       each r.attention item from the latest fresh check-in (/api/report, needs the BB_TOKEN secret)
+//   attention       each r.attention item from the latest fresh check-in (/api/report, needs the BB_READONLY_TOKEN secret)
 //   owner-decision  attention items only the owner acts on (e.g. "w0r1d_d43m0n READY")
 // Issues are matched by a hidden marker, created when a problem appears and closed when it clears.
-// Env: BB_URL (default hosted URL), BB_TOKEN (optional), GITHUB_TOKEN + GITHUB_REPOSITORY (issue sync),
+// Env: BB_URL (default hosted URL), BB_READONLY_TOKEN (optional; BB_TOKEN also works for local runs), GITHUB_TOKEN + GITHUB_REPOSITORY (issue sync),
 //      MONITOR_DRY_RUN=1 (print the plan, touch nothing on GitHub).
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -135,18 +135,25 @@ function github(repo, token) {
   };
 }
 
+/** The Bearer token for GET /api/report. The read-only token is enough (docs/specs/readonly-api.md) and is preferred, so the
+ *  workflow never needs the full-power BB_TOKEN. BB_TOKEN stays as a fallback for running the script by hand. */
+export function reportToken(env = process.env) {
+  return (env.BB_READONLY_TOKEN || "").trim() || (env.BB_TOKEN || "").trim() || "";
+}
+
 export async function main(env = process.env) {
   const base = (env.BB_URL || "https://game-production-0b2d.up.railway.app").replace(/\/+$/, "");
   const dry = env.MONITOR_DRY_RUN === "1";
   const health = await checkHealth(base, dry ? 1 : 3);
   let report = null;
-  if (health.up && (env.BB_TOKEN || env.BB_TOKEN_VIA_PROXY === "1")) {
-    const headers = env.BB_TOKEN ? { authorization: `Bearer ${env.BB_TOKEN}` } : {};
+  const token = reportToken(env);
+  if (health.up && (token || env.BB_TOKEN_VIA_PROXY === "1")) {
+    const headers = token ? { authorization: `Bearer ${token}` } : {};
     const r = await fetchJson(`${base}/api/report`, { headers }).catch((e) => ({ ok: false, error: e.message }));
     if (r?.ok) report = r.value;
-    else if (/^401\b/.test(r?.error || "")) throw new Error("BB_TOKEN rejected by /api/report (401): update the repo secret");
+    else if (/^401\b/.test(r?.error || "")) throw new Error("token rejected by /api/report (401): update the BB_READONLY_TOKEN repo secret");
     else console.log(`report unavailable: ${r?.error}`);
-  } else if (health.up) console.log("BB_TOKEN not set: health check only (no attention sync)");
+  } else if (health.up) console.log("BB_READONLY_TOKEN not set: health check only (no attention sync)");
   const desired = desiredProblems({ ...health, report });
   console.log(`health=${health.up ? "up" : "DOWN"} report=${report ? (report.stale ? "stale" : "fresh") : "n/a"} problems=${desired.problems.length}`);
   if (dry) { console.log(JSON.stringify(desired.problems.map(({ key, kind, title }) => ({ key, kind, title })), null, 2)); return; }
