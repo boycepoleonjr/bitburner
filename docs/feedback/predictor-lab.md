@@ -1120,3 +1120,44 @@ interval score by 1% or less. The money cells are not where the next gain is. Th
 window and live is level >3h (the destroy-side ETA): coverage 0.39-0.54, 39-56% late. Candidate next step, needing
 its own pre-registration: a level-specific band or point (hacking level grows with installs and aug multipliers, so the
 rate extrapolation runs early); e.g. a member that fits ln(level) against ln(time since install) per cycle.
+
+---
+
+## Run 2026-12-18 — follow-up (3): level power-law member, frozen
+
+Data: snapshot 2026-12-18 ~13:05 UTC (BN11, install #204 at 2026-12-17 13:41 UTC). `pred2.txt` tail (5,000-line cap):
+2,508 predictions (first 2026-12-07 02:18 UTC, last 2026-12-18 13:02 UTC), 1,518 resolved, 834 voided by an install
+(974 void records), 156 open; `install-log.txt` 203 lines. New since the 2026-12-16 run: 272 resolved outcomes
+(resolved at or after 2026-12-16 13:15 UTC), 176 of them made after its last prediction (2026-12-16 12:49 UTC).
+Data condition met (>= 150). The owner queue is empty, all seven backlog items have been tried, and no owner pick is
+recorded on PRs #77-#83. This run takes the next follow-up named in the log: the level-specific member proposed at the
+end of the 2026-12-16 entry.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: hacking level within an install cycle grows like a power of the time since the install (the logged
+  `ctx.hack` trajectories of the last three long cycles give ln-ln slopes of about 0.15-0.25 that drift down slowly).
+  Every base model (s5, s15, s45, quad) extrapolates a rate, so level ETAs far out run early: level >3h is 32% late in
+  the backtest held-out half and 0.60 live. A member that extrapolates the cycle's own power law lands later and closer,
+  and lowers the interval score of the level cells.
+- Candidate `pw` (pure, uses only data known at s.made): for a level prediction s with target T, take every logged
+  prediction (any kind) with the same `lastAug`, made at or before s.made, with `ctx.hack` > 0 and
+  sinceAug >= 5 min. Need >= 4 distinct sinceAug values spanning >= 30 min. Fit ordinary least squares
+  ln(hack) = a + b ln(sinceAug). Use the member only if b > 0 and T > the current level L (s's own `ctx.hack`). Anchor
+  at the current point: t* = sinceAug · exp((ln T − ln L) / b), member = t* − sinceAug (ms), dropped if not finite or
+  <= 0. In the scratch copy of predcal.js, `pw` enters `logPreds` after `med` (like `v2`: it is not part of the base
+  median or the dispersion) and joins the fitted models, so it gets the usual raw and bias-corrected (`pw~`) members
+  and prequential weights. Money and rep predictions get no `pw` and stay identical to shipped v3. Every option =
+  shipped `DEFAULTS`. Constants (5 min, 4 points, 30 min, OLS over the whole cycle, anchoring) are fixed here, not
+  tuned. Check before scoring: with no `pw` attached the scratch copy reproduces shipped v3.
+- Windows. Primary (the verdict): the backtest's median split, made >= 2026-12-13 14:26:49 UTC (699 resolved, 4 install
+  cycles with resolved rows; level 93: >3h 63, 1-3h 17, 20-60m 8, <20m 5). No constant of the candidate was chosen on
+  any data, but the idea came from the 2026-12-16 snapshot, which overlaps this window. Secondary (reported, not for the
+  verdict): rows made after 2026-12-16 12:49 UTC (176, never scored by a lab run; level 15) and the earlier half (level
+  23). Rolling-origin replay over the whole snapshot (no look-ahead).
+- Metric: interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block bootstrap
+  over install cycles (2,000 resamples, seed 7). With only 4 cycles that CI is coarse, so the cycle x UTC day blocks are
+  reported too, and the verdict needs both to exclude 0. Secondary: median |log error| per kind x bucket, coverage,
+  early/late, censored definite misses, replay time; the same on level rows only.
+- Acceptance: the standing rule on the primary rows (all kinds), and censored definite misses do not rise by more than
+  2 points. Caveat stated in advance: only level rows can change, 13% of the primary rows, so a 5% overall gain needs
+  about 35-40% on level. A large level-only gain that misses the overall bar is reported as such, not accepted.
