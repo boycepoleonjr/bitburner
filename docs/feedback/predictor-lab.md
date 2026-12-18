@@ -1161,3 +1161,66 @@ end of the 2026-12-16 entry.
 - Acceptance: the standing rule on the primary rows (all kinds), and censored definite misses do not rise by more than
   2 points. Caveat stated in advance: only level rows can change, 13% of the primary rows, so a 5% overall gain needs
   about 35-40% on level. A large level-only gain that misses the overall bar is reported as such, not accepted.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-18 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| primary: median split held-out (made ≥ 12-13 14:27) | 699 | 3 | 0.701 [0.66, 0.73] | 0.863 [0.85, 0.88] | 2.27 | 1.86 [1.11, 3.01] | 0.168 | 0.127 [0.03, 0.62] | −0.42 [−0.68, −0.21] |
+| 12-16 run's primary window (made ≥ 12-11 04:05) | 997 | 16 | 0.679 [0.61, 0.71] | 0.818 [0.73, 0.85] | 3.03 | 2.58 [1.86, 4.32] | 0.211 | 0.188 [0.06, 0.52] | −0.45 [−0.85, −0.01] |
+| new since the 12-16 run (made > 12-16 12:49) | 176 | 2 | 0.767 [0.73, 0.86] | 0.898 [0.86, 1.00] | 0.99 | 0.83 [0.14, 1.11] | 0.084 | 0.016 [0.01, 0.03] | −0.16 [−0.21, −0.03] |
+| earlier half (made < 12-13 14:27) | 815 | 15 | 0.654 [0.56, 0.71] | 0.784 [0.69, 0.84] | 3.12 | 3.12 [2.46, 4.80] | 0.136 | 0.138 [0.07, 0.38] | 0.00 [−1.02, +0.45] |
+| whole snapshot | 1,514 | 18 | 0.676 [0.63, 0.71] | 0.820 [0.76, 0.86] | 2.73 | 2.54 [1.93, 3.53] | 0.144 | 0.134 [0.06, 0.39] | −0.19 [−0.66, +0.18] |
+
+"cycles" counts install cycles with resolved rows (the backtest's 4 blocks include one cycle whose rows are v2-only).
+Same window as the 2026-12-16 log's primary (made ≥ 12-11 04:05, now 997 rows instead of 725): v3 coverage 0.775 →
+0.818, interval score 3.06 → 2.58, median log error 0.288 → 0.188. Held-out (median split) v3 cells with n >= 30
+outside 70-90%: level >3h 0.556 (n 63, late 35%), rep 1-3h 1.00 (n 80), rep 20-60m 1.00 (n 41). Censored definite
+misses, held-out: v2 14.6%, v3 2.7%. Replay of 2,508 predictions: 0.8 s.
+`node scripts/predictor-backtest.js` (tuning = made before 12-13 14:27) picks `gamma 0.03, dedup 1, batchAci, tau 0.3`;
+held-out IS 2.70 against 1.86 for shipped `DEFAULTS` (+46%). Ninth snapshot in a row with a different grid pick, and it
+loses held-out again: `DEFAULTS` stay. Reported only.
+
+### Result
+No tuning (frozen). The scratch copy with no `pw` attached reproduced shipped v3 exactly (0 differing predictions of
+2,508). `pw` was attached to 455 of 494 level predictions (34 had fewer than 4 points in the cycle, 5 spanned < 30
+min). Fitted slopes b: median 0.21 (10-90%: 0.16-0.33). Deviation from the pre-registration: rep and money rows are
+not exactly identical, because the root cell `all` pools level residuals and every cell's band shrinks toward it; the
+effect is at most 0.001 interval score per cell (table). The ensemble gave `pw` + `pw~` a mean weight of 0.40 on
+primary level rows.
+
+| primary (made ≥ 12-13 14:27) | v3 | v3 + level `pw` member | change |
+|---|---|---|---|
+| interval score | 1.855 | 1.795 | −3.2%, paired CI [−0.100, −0.013] (3 cycles; excludes 0, below 5%) |
+| sensitivity: cycle x day blocks (8) | — | — | paired CI [−0.132, −0.004] |
+| coverage | 0.863 | 0.868 | +0.005, away from 80% |
+| early / late | 0.069 / 0.069 | 0.062 / 0.070 | |
+| median log error, overall | 0.127 | 0.125 | −2% |
+| level rows (n 93): IS, coverage, median err | 2.496, 0.699, 0.302 | 2.051, 0.742, 0.239 | IS −17.8%, CI [−0.69, −0.11]; err −21% |
+| level >3h (n 63): coverage, IS, median err | 0.556, 3.00, 0.503 | 0.619, 2.37, 0.323 | IS −21%, err −36%; early 9.5% → 1.6%, late 35% → 37% |
+| level 1-3h / 20-60m / <20m (n 17 / 8 / 5) | IS 1.36 / 1.43 / 1.72 | 1.31 / 1.38 / 1.64 | −4% / −3% / −5%, coverage 1.00 throughout |
+| money and rep cells | — | — | within 0.001 IS, median error unchanged |
+| censored definite misses (all / level) | 2.7% / 2.3% | 2.7% / 2.3% | unchanged |
+| new rows (made > 12-16 12:49), IS | 0.831 | 0.814 | −2.0%, cycle x day CI [−0.028, 0.000] (2 cycles); level (n 15) 1.185 → 0.996 |
+| 12-16 primary window (made ≥ 12-11 04:05), IS | 2.580 | 2.539 | −1.6%, CI [−0.076, 0.000]; level (n 96) −16.7%, CI [−0.66, −0.09] |
+| earlier half, IS | 3.120 | 3.120 | identical (the member had < 8 outcomes per cell, so no weight yet) |
+| replay time | 0.77 s | 0.78 s + fit (~10 ms) | about the same |
+
+Raw member accuracy on primary level rows with `pw` (median |log error|): level >3h (n 54) `pw` 0.175, base median
+0.775, v3 point 0.503; all level (n 80) `pw` 0.162, base median 0.278. `pw` still runs early: median ln(actual / pw)
++0.15 (+0.12 on all level), consistent with the slope b drifting down within a cycle.
+
+Verdict: **rejected** under the standing rule. Overall interval score improves 3.2%, not 5% (the CI excludes 0 in both
+block schemes), and overall coverage moves slightly away from 80% (0.863 → 0.868). The point rule holds (no cell with
+n >= 30 worse), censored misses are unchanged.
+
+Learned: this is the first candidate with a large, CI-backed gain on the cell that keeps failing. On level rows the
+interval score drops 17-18% in both overlapping windows, and level >3h median error drops by a third. The overall rule
+cannot see it, because level is 13% of the rows and money/rep dominate the mean. The raw power law is about three times
+as accurate as v3's level >3h point (0.175 vs 0.503), but the prequential ensemble gives it only 40% weight, because
+its loss history starts empty in a cell with 400 older outcomes. Level >3h coverage stays low (0.62) because the band
+is still fitted on residuals of the old rate-extrapolating point, and those are early-biased; that should heal as the
+window fills with honest `pw`-era residuals. Next, each needing its own pre-registration and an owner call on (i):
+(i) a kind-scoped acceptance rule for kind-specific candidates (the rule applied to that kind's rows, plus "no other
+cell worse"), since the destroy ETA is decided by level rows alone; (ii) the same `pw` member frozen, re-scored on
+rows made after this snapshot (2026-12-18 13:02 UTC) once >= 60 level rows resolve; (iii) `pw` with a declining slope
+(fit on the last half of the cycle's points) to remove its +0.15 early bias.
