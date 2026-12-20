@@ -1268,3 +1268,64 @@ hacking level 543-544 for two days); so this run takes (iii).
   2 points. Caveat stated in advance: level is 9% of the primary rows (about 15% of their interval score), so a 5%
   overall gain needs roughly a 33% gain on level. A level-only gain that misses the overall bar is reported as such
   (with the level-only numbers for the owner's call on (i)), not accepted.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-20 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| primary: median split held-out (made ≥ 12-15 03:55) | 762 | 2 | 0.722 [0.71, 0.73] | 0.871 [0.87, 0.88] | 1.64 | 1.42 [1.21, 1.65] | 0.091 | 0.037 [0.03, 0.04] | −0.22 [−0.31, −0.12] |
+| 12-18 run's primary window (made ≥ 12-13 14:27) | 975 | 3 | 0.709 [0.66, 0.73] | 0.870 [0.86, 0.88] | 2.08 | 1.81 [1.21, 3.20] | 0.140 | 0.112 [0.03, 0.67] | −0.28 [−0.48, −0.12] |
+| new since the 12-18 run (made > 12-18 13:02) | 185 | 1 | 0.595 | 0.886 | 0.99 | 0.96 | 0.027 | 0.013 | −0.03 (1 cycle, no CI) |
+| earlier half (made < 12-15 03:55) | 846 | 15 | 0.642 [0.55, 0.70] | 0.779 [0.69, 0.82] | 3.70 | 3.50 [3.10, 4.83] | 0.420 | 0.382 [0.23, 0.60] | −0.20 [−1.15, +0.31] |
+| whole snapshot | 1,608 | 17 | 0.680 [0.62, 0.71] | 0.823 [0.76, 0.86] | 2.72 | 2.51 [1.84, 3.84] | 0.182 | 0.170 [0.06, 0.48] | −0.21 [−0.68, +0.15] |
+
+Same window as the 2026-12-18 log's primary (made ≥ 12-13 14:27, now 975 rows instead of 699): v3 coverage 0.863 →
+0.870, interval score 1.86 → 1.81, median log error 0.127 → 0.112. Held-out (median split) v3 cells with n >= 30
+outside 70-90%: level >3h 0.444 (n 45, late 53%), money 1-3h 0.903 (n 31), rep >3h 0.948 (n 287), rep 1-3h 1.00 (n 82),
+rep 20-60m 1.00 (n 36). Censored definite misses, held-out: v2 19.7%, v3 2.5%. Replay of 2,495 predictions: 0.8-1.0 s.
+`node scripts/predictor-backtest.js` (tuning = made before 12-15 03:55) picks `pointMode median, halfLifeH 72, gamma
+0.1, batchAci`; held-out IS 1.84 against 1.42 for shipped `DEFAULTS` (+30%). Tenth snapshot in a row with a different
+grid pick, and it loses held-out again: `DEFAULTS` stay. Reported only.
+
+### Result
+No tuning (frozen). The scratch copy with no member attached reproduced shipped v3 exactly (0 differing predictions of
+2,495). `pwL` was attached to 475 level predictions (452 from the late window, 23 from the whole-cycle fallback);
+fitted slopes b: median 0.18 (10-90%: 0.11-0.30), against 0.20 (0.17-0.32) for the whole-cycle `pw`. Money and rep
+cells move by at most 0.001 interval score (root-cell shrinkage, as on 2026-12-18).
+
+| primary (made ≥ 12-15 03:55) | v3 | v3 + `pwL` (candidate) | change | reference: v3 + frozen `pw` |
+|---|---|---|---|---|
+| interval score | 1.420 | 1.408 | −0.8%, paired CI [−0.021, −0.004] (2 cycles); cycle x day (7) [−0.027, −0.000] | 1.356 (−4.5%; CIs [−0.126, −0.008] / [−0.155, −0.000]) |
+| coverage | 0.871 | 0.870 | −0.001, toward 80% (negligible) | 0.875, away |
+| early / late | 0.055 / 0.073 | 0.054 / 0.076 | | 0.054 / 0.071 |
+| median log error, overall | 0.037 | 0.035 | | 0.035 |
+| level rows (n 67): IS, coverage, median err | 2.849, 0.612, 0.271 | 2.711, 0.597, 0.200 | IS −4.8%, CI [−0.145, −0.113] (2 blocks) | 2.127, 0.657, 0.191 (IS −25%) |
+| level >3h (n 45): coverage, IS, median err | 0.444, 3.55, 0.344 | 0.422, 3.37, 0.318 | IS −5%, late 53% → 58% | 0.511, 2.52, 0.255 (IS −29%) |
+| money and rep cells | — | — | within 0.001 IS, median error unchanged | same |
+| censored definite misses (all / level) | 2.5% / 0% | 2.5% / 0% | unchanged | unchanged |
+| earlier half: IS, level censored misses | 3.499, 3.3% | 3.497, 4.9% | −0.1%; level censored misses +1.6 points | 3.496, 3.3% |
+| new rows (made > 12-18 13:02, no level rows) | 0.956 | 0.956 | identical | identical |
+| replay time | 0.97 s | 0.99 s | about the same | 0.99 s |
+
+Raw member accuracy on primary level rows with a member (n 57, median |log error|): `pwL` 0.166, `pw` 0.161, base
+median 0.215, v3 point 0.271. Median ln(actual / member): `pwL` +0.159, `pw` +0.155. Whole snapshot (n 88): `pwL`
+0.190 / bias +0.107, `pw` 0.162 / +0.143.
+
+Verdict: **rejected** under the standing rule (interval score −0.8%, far below 5%). The hypothesis failed on its own
+terms: on the primary rows the late-half fit is not less early than the whole-cycle fit (bias +0.159 vs +0.155) and
+it is less accurate. Over the whole snapshot it trims the bias (+0.14 → +0.11) but at the cost of more spread (median
+error 0.16 → 0.19), because half a cycle's worth of nearly flat hacking level gives a noisy, often too-shallow slope
+(10% quantile b 0.11), which sends the member far late. The ensemble then down-weights it, so the level gain shrinks
+from the frozen `pw`'s −25% to −5%. The early bias of `pw` is not a slope-drift effect that a shorter window fixes.
+
+Learned: the frozen 2026-12-18 `pw`, re-scored on this snapshot as a reference (not a confirmation: these rows overlap
+the 12-18 window), again gives a large CI-backed level gain (level IS −25%, level >3h −29%, median error −30%) and
+−4.5% overall, still below the 5% bar and with coverage moving away from 80% (0.871 → 0.875, because the rep cells are
+over-covered and untouched). That is now two snapshots in which `pw` is the only candidate with a real gain on the cell
+that fails live (level >3h, live 0.60). Under the overall rule a level-only member can hardly pass: level is 9% of the
+rows. Next, in order: (ii) the frozen `pw` confirmation on rows made after 2026-12-18 13:02 UTC, once >= 60 level rows
+resolve (0 so far; level has been flat at 543-544 since install #204); and the owner call on (i), a kind-scoped rule
+for kind-specific candidates. The other untried lever is the over-covered rep cells (live 0.98-1.00, held-out
+0.95-1.00, n 400+): ACI moves alpha by 0.1 x 0.1 per miss-free outcome but is clamped at alphaMax / 2 = 0.25 per edge,
+so a rep band can never get narrower than the 25%-75% residual quantiles (live pred-calib: rep 1-3h and 20-60m
+alpha [0.25, 0.25], rep >3h [0.25, 0.18], all at or near the clamp); a pre-registered test of a higher alphaMax
+(rep cells only, or all) is the next band-side candidate.
