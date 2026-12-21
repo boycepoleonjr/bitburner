@@ -573,3 +573,370 @@ a prerequisite for the full version of (e).
   If it holds: implement behind a new setting value (default unchanged) and open the PR then.
 - Separately, the tuning-half retune of `DEFAULTS` (`gamma 0, dedup 1`), which won held-out on two snapshots in a row,
   still needs its own pre-registration on the same fresh rows.
+
+---
+
+## Run 2026-12-07 — owner queue item 1: retune of `DEFAULTS` (`gamma 0, dedup 1`)
+
+Data: snapshot 2026-12-07 ~13:05 UTC (BN11; installs 2026-12-01 04:31, 12-03 18:24, 12-07 02:06 UTC since the Red Pill
+install of 2026-11-29 10:07). `pred2.txt` tail (2 MB cap): 3,409 predictions (first 2026-11-21 13:36 UTC, last
+2026-12-07 12:59 UTC), 2,182 resolved, 1,150 voided by an install; `install-log.txt` 183 lines. New since the 2026-11-29
+run: 986 resolved outcomes, all made after 2026-11-29 10:28 UTC, in 4 install cycles. The queue's data condition
+(>= 150) is met, so this run takes queue item 1. Logged `ctx` (PR #69) is not in any record of this snapshot.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: on the 2026-11-27 and 2026-11-29 snapshots the backtest's own tuning half picked `gamma 0, dedup 1`
+  (no ACI, cluster-robust band: one target's repeated predictions count as one) over shipped `DEFAULTS`, and it beat
+  them held-out both times (IS −12.5%, −21.5%). If that is a real improvement and not snapshot noise, it holds on rows
+  no run has scored.
+- Candidate, frozen as it stands: `{ ...DEFAULTS, gamma: 0, dedup: 1 }` (tau stays 0.3, the 2026-11-29 pick; every
+  other option as shipped). No tuning in this run. The 2026-11-27 pick (`tau 0.1`) is reported as a reference only and
+  is not eligible.
+- Held-out: resolved predictions made after 2026-11-29 10:28 UTC (986 rows, 4 install cycles). Replay is rolling origin
+  over the whole snapshot (warm-up on 2026-11-21 → 11-29 rows, no look-ahead).
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Secondary sensitivity (not used for the verdict): the same bootstrap with
+  blocks = install cycle x UTC day, because 4 cycles give a coarse CI.
+- Acceptance: the standing rule above, applied as written. Caveat stated in advance: with 4 cycles the cycle bootstrap
+  can only exclude 0 if the candidate wins in essentially every cycle.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-07 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made > 11-29 10:28) | 986 | 4 | 0.667 [0.36, 0.72] | 0.805 [0.55, 0.90] | 2.88 [1.98, 6.36] | 1.86 [1.38, 3.22] | 0.222 | 0.140 [0.07, 0.30] | −1.03 [−3.14, −0.56] |
+| 11-29 run's held-out window (made ≥ 11-21 21:11) | 2,122 | 16 | 0.637 [0.53, 0.70] | 0.750 [0.65, 0.84] | 2.87 [2.19, 4.11] | 2.63 [1.98, 3.67] | 0.144 | 0.102 [0.05, 0.21] | −0.24 [−0.91, +0.45] |
+
+Same window as the 2026-11-29 log (made ≥ 11-21 21:11; this snapshot starts 2026-11-21 13:36, so warm-up is shorter):
+v3 coverage 0.721 → 0.750, interval score 2.97 → 2.63, median log error 0.089 → 0.102. On the new rows (BN11 after the
+BN3 Red Pill install) shipped v3 is clearly better than v2 for the first time on a fresh window: interval score −36%,
+paired CI excludes 0. Held-out v3 cells with n >= 30 outside 70-90%: rep >3h 0.696 (n 299; early 13% / late 17%),
+money 1-3h 0.903 (n 62). Censored definite misses, held-out: v2 4.2%, v3 2.6%. Replay of 3,409 predictions: 1.1 s.
+`node scripts/predictor-backtest.js` (its own grid, tuning = made before 2026-11-27 23:30 UTC) now picks
+`pointMode median, gamma 0, track 0.02, dedup 1, batchAci` and that pick scores held-out IS 2.75 against 1.84 for
+shipped `DEFAULTS` (`ens_conformal`): the tuning-half retune does not transfer on this snapshot.
+
+### Result
+No tuning (frozen config). The candidate's point is identical to v3's (median log error unchanged in every cell); only
+the band changes.
+
+| held-out (made > 11-29 10:28) | v3 | `gamma 0, dedup 1` | change |
+|---|---|---|---|
+| interval score | 1.855 | 2.512 | +35.4% (worse), paired CI [−0.072, +0.812] (4 cycles) |
+| paired, per cycle (n 35 / 350 / 515 / 86) | — | — | −0.18 / +0.61 / +0.86 / −0.03 |
+| sensitivity: cycle x day blocks (10) | — | — | paired CI [+0.334, +0.904] (excludes 0, wrong side) |
+| coverage | 0.805 | 0.798 | slightly away from 80% |
+| early / late | 0.070 / 0.125 | 0.020 / 0.182 | wider band (median width 1.38 → 2.11), more late misses |
+| money >3h (n 310): coverage, IS | 0.858, 2.65 | 0.697, 3.40 | late 12% → 30% |
+| level >3h (n 66): coverage, IS | 0.833, 1.89 | 0.697, 3.62 | late 17% → 30% |
+| rep >3h (n 299): coverage, IS | 0.696, 1.15 | 0.890, 1.77 | coverage fixed, but at +53% IS |
+| censored definite misses | 2.6% | 3.5% | worse |
+| reference (not eligible) `tau 0.1` too | 1.855 | 2.447 | +31.9%, paired CI [+0.170, +0.778] |
+| whole 11-29 held-out window (made ≥ 11-21 21:11), IS | 2.628 | 2.659 | +1.2%, paired CI [−0.709, +0.480] (16 cycles) |
+| replay time | 1.14 s | 1.29 s | about the same |
+
+Verdict: **rejected.** The held-out interval score is 35% worse, not 5% better. With cycle blocks the CI includes 0
+(4 cycles), with cycle x day blocks it excludes 0 on the wrong side. Coverage does not move toward 80%. Point error is
+unchanged, so only the main rule fails, and it fails clearly.
+
+Learned: the two earlier "retune wins" were inside one BitNode (BN3, 11-21 → 11-29). Across the BN3 → BN11 switch the
+per-edge ACI step is what keeps the band honest: without it the band is wider on average and still misses late in
+money >3h and level >3h, the cells whose regime changed most. ACI (gamma 0.1) stays. Third snapshot in a row where the
+backtest's tuning-half grid pick differs from the last one (11-27 tau 0.1; 11-29 tau 0.3; now median + track +
+batchAci), so a grid pick from one tuning half is not evidence for a `DEFAULTS` change; F-002's "update `DEFAULTS` only
+through the tuning split" needs a fresh-rows confirmation every time, as done here. Queue item 1 is closed (rejected).
+Next run: queue item 2, the frozen (e) confirmation, on the same fresh rows (made after 2026-11-29 10:28 UTC). The
+live alert in rep >3h (liveCoverage 0.46, last 50) sits in the newest cycle (install 2026-12-07 02:06 UTC); on the full
+held-out window that cell is 0.70.
+
+---
+
+## Run 2026-12-09 — owner queue item 2: frozen confirmation of experiment (e)
+
+Data: snapshot 2026-12-09 ~13:10 UTC (BN11, install #185 at 2026-12-08 18:31 UTC). `pred2.txt` tail (2 MB cap): 3,376
+predictions (first 2026-11-23 10:16 UTC, last 2026-12-09 12:52 UTC), 2,058 resolved, 1,262 voided by an install, 56 open,
+14 install cycles; `install-log.txt` 185 lines. New since the 2026-12-07 run: 192 resolved outcomes (resolved at or after
+2026-12-07 13:05 UTC), 180 of them made after it, in 2 cycles. Data condition met (>= 150), so this run takes queue item 2.
+1,899 records now carry logged `ctx` (PR #69; first record 2026-11-30 23:32 UTC).
+
+### Pre-registration (written before the experiment ran)
+- Candidate, frozen exactly as the 2026-11-29 entry states, no tuning: per kind, linear quantile regression of the honest
+  residual r = ln(actual / v3 point) at levels 0.1 / 0.5 / 0.9 (Hunter-Lange MM, ridge 1e-3), features "basic" (bucket
+  indicators, ln(v3 point in hours), ln(1 + hours since install)), fitted on the last 600 outcomes of the kind known
+  before the prediction, refit every 25 new outcomes of the kind, at least 60 outcomes of the kind (else v3's band).
+  Edges lo = point x exp(q10(x) + Q_{a_lo}(r - q10(x))), hi = point x exp(q90(x) + Q_{1-a_hi}(r - q90(x))), conformal
+  quantiles over the last 400 honest scores of the kind x bucket, shrunk toward the kind by n / (n + 30), per-edge ACI
+  gamma 0.1 per kind x bucket. Point = v3's point (pointShift off), no clamp.
+- Reimplementation note: the 2026-11-29 code was not committed, so the candidate is rebuilt from the text above. Details
+  the text does not fix, chosen now and frozen before scoring: v3's band until the kind has 30 honest QR scores; ACI
+  levels start at 0.1 per edge, clamped to [0.01, 0.25] (v3's alphaMin/2, alphaMax/2), one step per resolved outcome
+  whose band came from the QR layer; quantiles by linear interpolation, unweighted; lo > hi collapses to the midpoint.
+  These only matter during warm-up (the snapshot starts 6 days before the held-out window).
+- Held-out: resolved predictions made after 2026-11-29 10:28 UTC (1,178 rows, 5 install cycles). Replay is rolling origin
+  over the whole snapshot (no look-ahead). The 180 rows made after 2026-12-07 13:05 UTC (never scored by any lab run) are
+  reported separately, not used for the verdict.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
+- Acceptance (as frozen on 2026-11-29): the standing rule, and censored definite misses rise by no more than 2 points.
+  Caveat stated in advance: 5 cycles, so the cycle bootstrap CI can only exclude 0 if the candidate wins in nearly every
+  cycle.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-09 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made > 11-29 10:28) | 1,178 | 5 | 0.688 [0.57, 0.72] | 0.771 [0.62, 0.88] | 2.61 [1.75, 4.66] | 1.90 [1.45, 2.79] | 0.143 | 0.093 [0.02, 0.28] | −0.71 [−1.92, −0.16] |
+| new since the 12-07 run (made ≥ 12-07 13:05) | 180 | 2 | 0.778 [0.62, 0.94] | 0.883 [0.78, 0.99] | 1.29 [0.10, 2.42] | 1.37 [0.47, 2.23] | 0.029 | 0.015 [0.01, 0.15] | +0.08 [−0.19, +0.37] |
+| whole snapshot | 2,053 | 14 | 0.656 [0.53, 0.72] | 0.695 [0.56, 0.81] | 2.66 [1.98, 3.88] | 2.42 [1.79, 3.53] | 0.119 | 0.071 [0.02, 0.19] | −0.24 [−0.76, +0.28] |
+
+Same window as the 2026-12-07 log (made > 11-29 10:28, 192 more rows): v3 coverage 0.805 → 0.771, interval score
+1.86 → 1.90, median log error 0.140 → 0.093; shipped v3 still beats v2 there with a paired CI that excludes 0. Held-out v3
+cells with n >= 30 outside 70-90%: none (rep >3h 0.702, n 410, the lowest; money >3h 0.784, n 310). Censored definite
+misses, held-out: v2 3.0%, v3 2.3%. Replay of 3,376 predictions: 1.3 s.
+`node scripts/predictor-backtest.js` (tuning = made before 2026-12-01 12:28 UTC) picks `pointMode median, gamma 0,
+dedup 1`; held-out IS 2.56 against 1.72 for shipped `DEFAULTS` (`ens_conformal`, coverage 0.772). Fourth snapshot in a
+row with a different grid pick, and the second in a row where it loses held-out: `DEFAULTS` stay.
+
+### Result
+No tuning (frozen config). Point identical to v3's, so median log error is unchanged in every cell; only the band
+changes. The QR layer supplied the band for 92.5% of held-out rows (45 fits over the snapshot).
+
+| held-out (made > 11-29 10:28) | v3 | QR + conformal (frozen) | change |
+|---|---|---|---|
+| interval score | 1.903 | 2.195 | +15.3% (worse), paired CI [−0.304, +0.524] (5 cycles) |
+| paired, per cycle (n 35 / 350 / 515 / 186 / 92) | — | — | −1.26 / +0.64 / +0.40 / −0.17 / −0.13 |
+| sensitivity: cycle x day blocks (13) | — | — | paired CI [−0.126, +0.882] |
+| coverage | 0.771 | 0.592 [0.56, 0.74] | away from 80% |
+| early / late | 0.073 / 0.156 | 0.200 / 0.208 | band too narrow (median width 1.24 → 0.80) |
+| rep >3h (n 410): coverage, IS | 0.702, 1.41 | 0.407, 1.96 | early 11% → 36% |
+| money >3h (n 310): coverage, IS | 0.784, 2.78 | 0.545, 2.54 | −9% IS, but late 20% → 36% |
+| money 1-3h (n 62): coverage, IS | 0.871, 2.64 | 0.806, 4.02 | +52% IS |
+| rep 1-3h (n 114): coverage, IS | 0.842, 0.89 | 0.711, 1.03 | +17% IS |
+| rep 20-60m (n 65): coverage, IS | 0.846, 0.49 | 0.831, 0.56 | +16% IS |
+| level >3h (n 67): coverage, IS | 0.836, 1.87 | 0.821, 2.04 | +9% IS |
+| censored definite misses | 2.3% | 5.0% | +2.7 points (frozen limit: +2) |
+| new rows (made ≥ 12-07 13:05): coverage, IS | 0.883, 1.370 | 0.606, 1.219 | −11% IS (2 cycles), coverage 0.88 → 0.61, rep >3h early 58% |
+| whole snapshot (14 cycles), IS | 2.422 | 2.892 | +19.4%, paired CI [+0.060, +1.012] (excludes 0, wrong side) |
+| replay time | 1.32 s | +1.19 s on top of v3 | about double, as on 2026-11-29 |
+
+Verdict: **rejected.** Every part of the frozen rule fails except point error (unchanged by construction): the interval
+score is 15% worse instead of 5% better, coverage moves from 0.77 to 0.59, and censored definite misses rise 2.7 points.
+On the whole snapshot the candidate is significantly worse. The 2026-11-29 held-out "win" (−23.5%) does not confirm on
+fresh rows, which matches that entry's own warning (its tuning half had ranked the candidate 28% worse, coverage 0.66).
+Caveat: the code was rebuilt from the pre-registration text (the 2026-11-29 code was never committed); the QR solver
+was checked on synthetic data (in-sample 10/50/90% quantiles exact), and the warm-up details cannot reach the held-out
+window, but a small difference from the 11-29 implementation cannot be ruled out.
+
+Learned: a linear QR band per kind narrows exactly the cells where outcomes come in clusters. In rep >3h one target is
+predicted dozens of times and all of those predictions resolve in one batch, so the honest conformal scores and the ACI
+step arrive too late and all at once; the band was 0.41 covered, with 36% early. v3's wider kind x bucket band absorbs
+this. Lesson for (e)-style ideas: a feature-dependent band needs cluster-aware scores (one target counts once) or it
+inherits the clustering as under-coverage. Owner queue is now empty; next run takes backlog item (f), a local-linear-trend
+/ change-point base model. Logged `ctx` (homeRam, netRam, income, repRate, hack) is now in 1,899 records, so a full-feature
+(e) is testable later, but it needs its own pre-registration and the cluster fix above.
+
+---
+
+## Run 2026-12-11 — experiment (f): local-linear-trend member with change-point resets
+
+Data: snapshot 2026-12-11 ~13:10 UTC (BN11, install #187 at 2026-12-11 ~09:05 UTC). `/api/ro/read` now caps a read at
+5,000 lines (`tailLines` 1-5000), not 2 MB, so the `pred2.txt` tail holds 2,500 predictions (first 2026-11-27 14:43 UTC,
+last 2026-12-11 12:59 UTC): 1,672 resolved, 804 voided by an install, 24 open, 10 install cycles; `install-log.txt` 186
+lines. New since the 2026-12-09 run: 313 resolved outcomes (resolved at or after 2026-12-09 13:10 UTC), 259 of them made
+after its last prediction (2026-12-09 12:52 UTC), in 3 cycles. Data condition met (>= 150). The owner queue is empty,
+so this run takes backlog item (f). 2,224 of the 2,500 records carry logged `ctx`.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: every base model extrapolates the current rate, so for one target the implied arrival time
+  E_i = made_i + d_i drifts in a consistent direction across its repeated predictions (rep >3h: rates grow with favor
+  and augs, so arrivals keep coming in earlier; money >3h: income ramps after each install). A local-linear-trend
+  Kalman filter on that series estimates the drift b = dE/dt, and the arrival it implies, d* = D_now / (1 - b), is a
+  base model the others lack. Offered to v3's prequential ensemble as one more member (raw `llt` and bias-corrected
+  `llt~`, weighted by out-of-sample loss per cell like every other member), it lowers point error in the long cells
+  and with it the interval score. Change points (RAM purchases, work switches, outliers) reset the slope so a regime
+  change is not extrapolated.
+- Series: for a prediction s, the earlier predictions of the same target (`tkey`) in the same install cycle (same
+  `lastAug`) made within the last 12 h, plus s itself, each with the plain base-model median `preds.med` (logged, known
+  at made time; not v3's point, so there is no feedback). Needs >= 3 points spanning >= 30 min, else no `llt` member
+  for s (the ensemble then works as shipped).
+- Filter (hours, time relative to s.made): state [L, b] (arrival level, drift). Start L = E_0, b = 0, P = diag((σD_0)^2,
+  pb0^2). Step dt: L += b dt; Q = diag((qL D)^2 dt, qb^2 dt), D = the last observed remaining time E_i - made_i.
+  Observation noise R_i = (σ D_i)^2. Frozen constants: σ = 0.15, qL = 0.05, pb0 = 0.5. At s: b clipped to [-3, 0.8];
+  D_now = L - made_s must be > 0 (else no member); d* = D_now / (1 - b).
+- Change point (when `cp` is on), checked at each new point i before the update: reset b = 0 and P_bb = pb0^2 when
+  (a) both points carry `ctx` and homeRam or netRam grew by >= 25%, or the kind's rate (`repRate` for rep, `income` for
+  money, both for level) changed by a factor outside [1/1.5, 1.5]; or (b) the standardized innovation exceeds 3.
+- Implementation in the scratch copy of game/lib/predcal.js: `logPreds` adds `llt` after `med` and `v2` (so `med` and
+  `dispersion` are unchanged) and `llt` joins `FIT_MODELS` (bias correction). Check before scoring: with no `llt`
+  attached, the scratch copy reproduces shipped v3 exactly.
+- Grid (tuning half only, 4 configs): qb in {0.02, 0.1} per sqrt(h) x cp in {off, on}; every v3 option = shipped
+  `DEFAULTS`. Choose the lowest `objective()` of scripts/predictor-backtest.js (interval score + 10 x coverage distance
+  beyond 0.02) on the tuning half. That one config is scored on the held-out half once, whatever its tuning rank
+  against v3. Diagnostic only (not eligible): `llt` alone as the point, median log error per cell.
+- Windows: tuning = predictions made before the snapshot's median `made` (2026-12-05 03:40 UTC; 905 resolved, 6 cycles);
+  held-out = made at or after it (767 resolved, 5 cycles, 460 voided). Rolling-origin replay over the whole snapshot (no
+  look-ahead; the series only uses predictions made before s, which need no outcome). The 259 rows made after
+  2026-12-09 12:52 UTC (never scored by a lab run) are reported separately, not used for the verdict.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
+- Acceptance: the standing rule. The point changes here, so the 10% median-error limit per cell with n >= 30 binds.
+  Caveat stated in advance: 5 held-out cycles, so the cycle CI can only exclude 0 if the candidate wins in nearly every
+  cycle.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-11 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made ≥ 12-05 03:40) | 767 | 5 | 0.687 [0.56, 0.78] | 0.767 [0.67, 0.84] | 2.13 [1.21, 3.23] | 1.91 [1.22, 2.64] | 0.088 | 0.040 [0.02, 0.21] | −0.22 [−0.90, +0.22] |
+| new since the 12-09 run (made > 12-09 12:52) | 259 | 3 | 0.537 [0.28, 0.60] | 0.637 [0.46, 0.72] | 3.28 [2.49, 6.25] | 2.87 [2.70, 3.59] | 0.117 | 0.059 [0.02, 0.29] | −0.41 [−3.27, +1.11] |
+| 12-09 run's held-out window (made > 11-29 10:28) | 1,491 | 7 | 0.671 [0.57, 0.71] | 0.757 [0.70, 0.78] | 2.73 [1.98, 4.45] | 2.13 [1.64, 2.97] | 0.153 | 0.104 [0.03, 0.24] | −0.60 [−1.57, −0.20] |
+| whole snapshot | 1,651 | 10 | 0.684 [0.61, 0.72] | 0.769 [0.72, 0.80] | 2.66 [2.01, 4.02] | 2.12 [1.65, 2.90] | 0.137 | 0.075 [0.02, 0.19] | −0.54 [−1.34, −0.11] |
+
+Same window as the 2026-12-09 log (made > 11-29 10:28, 313 more rows; this snapshot starts 2026-11-27, 4 days later, so
+warm-up is shorter): v3 coverage 0.771 → 0.757, interval score 1.90 → 2.13, median log error 0.093 → 0.104. Shipped v3
+still beats v2 there with a paired CI that excludes 0. The newest rows are the weak spot: coverage 0.64, driven by
+money 1-3h (0.27, n 49, 71% late) and money >3h (0.41, n 37, 59% late); live liveCoverage agrees (money 1-3h 0.26,
+money >3h 0.58). Held-out v3 cells with n >= 30 outside 70-90%: money 1-3h 0.387 (n 62, late 57%). Censored definite
+misses, held-out: v2 0.4%, v3 4.1%. Replay of 2,500 predictions: 0.8 s.
+`node scripts/predictor-backtest.js` (tuning = made before 2026-12-05 03:40 UTC) picks `halfLifeH 72, gamma 0` (no ACI,
+72 h decay); held-out IS 1.846 against 1.914 for shipped `DEFAULTS` (−3.6%, coverage 0.786). Fifth snapshot in a row
+with a different grid pick; not pre-registered, reported only.
+
+### Result
+Tuning half (objective; v3 2.399, coverage 0.770, IS 2.299): qb 0.02 cp off 2.255; qb 0.02 cp on 2.283; **qb 0.1 cp off
+2.252**; qb 0.1 cp on 2.281. Chosen: `qb 0.1, cp off` (−6.1% objective, −2.0% IS on tuning). The change-point reset was
+worse at both qb. The scratch copy with no `llt` attached reproduced v3 exactly (0 differing predictions). `llt` was
+available for 2,044 of 2,500 predictions; the ensemble gave it a mean weight of 0.10 held-out.
+
+| held-out (made ≥ 12-05 03:40) | v3 | v3 + `llt` member | change |
+|---|---|---|---|
+| interval score | 1.914 | 1.958 | +2.3% (worse), paired CI [+0.001, +0.102] (5 cycles; excludes 0, wrong side) |
+| paired, per cycle (n 176 / 186 / 329 / 39 / 37) | — | — | +0.05 / +0.13 / +0.01 / −0.03 / +0.00 |
+| sensitivity: cycle x day blocks (9) | — | — | paired CI [−0.056, +0.117] |
+| coverage | 0.767 | 0.730 | away from 80% |
+| early / late | 0.106 / 0.128 | 0.128 / 0.142 | more misses both sides |
+| median log error, overall | 0.040 | 0.044 | +10% (cells below improve; the overall mix shifts) |
+| rep >3h (n 292): coverage, IS, median err | 0.836, 0.885, 0.016 | 0.784, 0.974, 0.013 | IS +10%, err −19% |
+| rep 1-3h (n 104) | 0.779, 1.41, 0.011 | 0.683, 1.53, 0.010 | IS +9%, err −9%, early 15% → 23% |
+| rep 20-60m (n 51) | 0.824, 1.04, 0.012 | 0.765, 1.13, 0.010 | IS +9%, err −17% |
+| money >3h (n 159) | 0.730, 2.22, 0.527 | 0.717, 2.29, 0.496 | IS +3%, err −6% |
+| money 1-3h (n 62) | 0.387, 6.59, 1.138 | 0.419, 6.30, 1.042 | IS −4%, err −8% |
+| rep <20m (n 31) | 0.839, 0.96, 0.038 | 0.806, 0.97, 0.038 | about the same |
+| censored definite misses | 4.1% | 1.7% | better |
+| new rows (made > 12-09 12:52), IS | 2.870 | 2.843 | −0.9%, paired CI [−0.033, +0.003] (3 cycles) |
+| tuning half, IS | 2.299 | 2.252 | −2.0% (selection window) |
+| replay time | 0.81 s | 0.79 s + series filter (~0.1 s) | about the same |
+
+Verdict: **rejected.** The held-out interval score is 2.3% worse, not 5% better, and its cycle CI excludes 0 on the
+wrong side. Coverage moves away from 80% (0.77 → 0.73). The point rule alone would pass: median log error gets worse in
+no held-out cell with n >= 30 and improves in five of six (rep >3h −19%, rep 20-60m −17%, money 1-3h −8%, money >3h −6%).
+
+Learned: the drift in a target's arrival series is real information for the point. `llt` alone beats the base median
+in money >3h (median log error 0.81 vs 0.87) and money 1-3h (0.48 vs 1.53), and a 10% ensemble weight trims the point
+error of every long cell. But in the rep cells, where v3's point error is already about 1%, the band is a stack of
+honest residuals from a point that did not have the member; the sharper point shifts the residual distribution, the
+early edge tightens, and early misses rise (rep 1-3h 15% → 23%). The band's ACI step catches up only after the misses.
+The change-point reset (ctx RAM / rate jumps, 3-sigma innovations) never helped on tuning: with predictions every
+~20 min, a 3-sigma outlier reset throws away the slope just when a ramp starts. Two follow-ups, each needing its own
+pre-registration, not results: (1) money only: the `llt` member restricted to kind money, where the base models miss
+late most (money 1-3h coverage 0.39 held-out, 0.26 live) and the band rule hurt least; (2) `llt` as a band feature
+(skew the band toward the drift direction) rather than a point member. Next backlog item: (g) ensemble weights by
+recent pinball loss with a forgetting factor.
+
+---
+
+## Run 2026-12-12 — experiment (g): ensemble weights by recent loss with a forgetting factor
+
+Data: snapshot 2026-12-12 ~13:10 UTC (BN11, install #197 at 2026-12-12 09:19 UTC). `pred2.txt` tail (5,000-line cap):
+2,453 predictions (first 2026-11-29 08:11 UTC, last 2026-12-12 12:53 UTC), 1,654 resolved, 793 voided by an install,
+6 open, 19 install cycles; `install-log.txt` 196 lines (10 installs since the last run, most of them "stalled:
+NeuroFlux" installs 1-3 h apart). New since the 2026-12-11 run: 156 resolved outcomes (resolved at or after 2026-12-11
+13:10 UTC), 144 of them made after its last prediction (2026-12-11 12:59 UTC), in 9 cycles. Data condition met (>= 150).
+The owner queue is empty; (f) was tried last run, so this run takes backlog item (g). 2,439 records carry logged `ctx`.
+
+### Pre-registration (written before the experiment ran)
+- Hypothesis: v3 weights each ensemble member by its mean prequential |log error| over the last 400 outcomes of the
+  cell, all weighted equally (`halfLifeH 0`). In rep >3h (1,273 live outcomes) that window spans days and several
+  regimes (BitNode switch, Daedalus, the current 1-3 h NeuroFlux install loop), so the weights follow the member that
+  was best on average, not the one that is best now. Forgetting old losses lets the weights move to the member that
+  fits the current regime, which lowers point error in the cells with regime churn and, through the honest residuals,
+  the interval score. The band and the bias corrections are left exactly as shipped (the existing `halfLifeH` decays
+  both band and members and lost on earlier tuning halves; this candidate decays only the member losses).
+- Candidate (pure predcal.js change, scratch copy): new option `memberHalfLifeH` (0 = off = shipped). In `fitCell` the
+  member loss becomes L_m = sum_i w_i |e_im| / sum_i w_i with w_i = 2^(-(now - made_i) / (memberHalfLifeH h)), over the
+  same outcomes (same 400 window, same `minModelN` count rule). |e| is 2 x the pinball loss at level 0.5, so tau keeps
+  its scale (`tau 0.3` unchanged). Everything else = shipped `DEFAULTS`. Check before scoring: with
+  `memberHalfLifeH 0` the scratch copy reproduces shipped v3 exactly.
+- Grid (tuning half only, 3 configs): `memberHalfLifeH` in {6, 24, 72} h. Choose the lowest `objective()` of
+  scripts/predictor-backtest.js (interval score + 10 x coverage distance beyond 0.02) on the tuning half. That one
+  config is scored on the held-out half once, whatever its tuning rank against v3.
+- Windows: tuning = predictions made before the snapshot's median `made` (2026-12-06 10:45 UTC; 907 resolved, 5 cycles);
+  held-out = made at or after it (747 resolved, 13 cycles, 474 voided). Rolling-origin replay over the whole snapshot (no
+  look-ahead). The 144 rows made after 2026-12-11 12:59 UTC (never scored by a lab run) are reported separately, not
+  used for the verdict.
+- Metric: held-out interval score (log space, alpha 0.2), paired difference candidate − shipped v3 with a 95% block
+  bootstrap over install cycles (2,000 resamples, seed 7); secondary: median |log error| per kind x bucket, coverage,
+  censored definite misses, replay time. Sensitivity (not for the verdict): blocks = install cycle x UTC day.
+- Acceptance: the standing rule. The point changes here, so the 10% median-error limit per cell with n >= 30 binds.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-12 snapshot; 95% block-bootstrap CIs over install cycles)
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS [CI] | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| this run's held-out (made ≥ 12-06 10:45) | 747 | 13 | 0.645 [0.53, 0.69] | 0.739 [0.65, 0.76] | 2.98 [2.22, 5.43] | 2.73 [2.14, 4.96] | 0.131 | 0.113 [0.03, 0.40] | −0.25 [−1.15, +0.33] |
+| new since the 12-11 run (made > 12-11 12:59) | 144 | 9 | 0.632 [0.46, 0.74] | 0.701 [0.49, 0.76] | 4.98 [3.68, 9.59] | 4.50 [2.76, 10.40] | 0.469 | 0.397 [0.33, 1.00] | −0.48 [−1.86, +2.05] |
+| 12-11 run's held-out window (made ≥ 12-05 03:40) | 923 | 14 | 0.683 [0.57, 0.76] | 0.772 [0.69, 0.83] | 2.61 [1.85, 4.57] | 2.40 [1.74, 4.11] | 0.117 | 0.093 [0.03, 0.35] | −0.22 [−0.90, +0.21] |
+| whole snapshot | 1,648 | 17 | 0.671 [0.58, 0.71] | 0.802 [0.69, 0.87] | 2.93 [2.22, 4.80] | 2.58 [1.84, 4.37] | 0.178 | 0.121 [0.05, 0.33] | −0.36 [−0.80, +0.01] |
+
+Same window as the 2026-12-11 log (made ≥ 12-05 03:40, 156 more rows; this snapshot starts 2 days later): v3 coverage
+0.767 → 0.772, interval score 1.91 → 2.40, median log error 0.040 → 0.093. The rise comes from the newest rows (IS 4.50,
+median log error 0.40): the NeuroFlux install loop gives 1-3 h cycles, and money and rep targets made in one cycle
+resolve against a reset economy in the next. Held-out v3 cells with n >= 30 outside 70-90%: money 1-3h 0.344 (n 64,
+late 58%). Censored definite misses, held-out: v2 0.4%, v3 4.0% (all in level: 13.4% of 142 voided level predictions).
+Replay of 2,453 predictions: 0.7 s.
+`node scripts/predictor-backtest.js` (tuning = made before 2026-12-06 10:45 UTC) picks `halfLifeH 72` (everything else
+as shipped); held-out IS 2.99 against 2.73 for shipped `DEFAULTS` (`ens_conformal`). Sixth snapshot in a row with a
+different grid pick, and it loses held-out again: `DEFAULTS` stay. Reported only (not pre-registered): `ens_cycle`
+held-out IS 2.59 (−5%), coverage 0.71; (d) was rejected on 2026-11-27.
+
+### Result
+Tuning half (objective; v3 2.808, coverage 0.855, IS 2.462): **H 6 h 2.577** (coverage 0.831, IS 2.464); H 24 h 2.771
+(0.851, 2.458); H 72 h 2.758 (0.850, 2.456). Chosen: `memberHalfLifeH 6`. The win on tuning came entirely from the
+coverage penalty (a narrower band, 0.855 → 0.831); the tuning interval score was flat (+0.1%). The scratch copy with
+`memberHalfLifeH 0` reproduced v3 exactly (0 differing predictions).
+
+| held-out (made ≥ 12-06 10:45) | v3 | v3 + member-loss forgetting (H 6 h) | change |
+|---|---|---|---|
+| interval score | 2.730 | 2.981 | +9.2% (worse), paired CI [+0.020, +0.393] (13 cycles; excludes 0, wrong side) |
+| paired, per cycle (largest: n 186 / 329 / 39 / 49 / 44 / 41) | — | — | +0.17 / +0.36 / +1.00 / +0.02 / +0.03 / −0.10 |
+| sensitivity: cycle x day blocks | — | — | paired CI [+0.083, +0.404] |
+| coverage | 0.739 | 0.736 | slightly away from 80% |
+| early / late | 0.129 / 0.133 | 0.130 / 0.134 | about the same |
+| median log error, overall | 0.113 | 0.141 | +25% (mix shift; no cell with n >= 30 worse by more than 5%) |
+| money >3h (n 102): coverage, IS, median err | 0.765, 4.09, 0.552 | 0.745, 5.23, 0.458 | err −17%, but IS +28%, late 18% → 22% |
+| money 1-3h (n 64) | 0.344, 7.61, 1.253 | 0.375, 7.91, 1.208 | err −4%, IS +4% |
+| money 20-60m (n 44) | 0.795, 4.20, 0.775 | 0.750, 4.72, 0.681 | err −12%, IS +12% |
+| money <20m (n 49) | 0.796, 4.15, 0.536 | 0.776, 4.84, 0.537 | IS +17% |
+| rep >3h (n 235) | 0.779, 1.18, 0.017 | 0.787, 1.17, 0.015 | IS −2%, err −12% |
+| rep 1-3h (n 127) | 0.732, 1.93, 0.024 | 0.748, 1.92, 0.022 | about the same |
+| rep 20-60m (n 69), rep <20m (n 36) | 0.768 / 0.833 | 0.768 / 0.833 | unchanged (IS within 1%) |
+| censored definite misses | 4.0% | 12.0% | +8 points (level: 13.4% → 39.4% of 142) |
+| new rows (made > 12-11 12:59), IS | 4.497 | 4.490 | −0.2%, paired CI [−0.226, +0.222] (9 cycles) |
+| reference, not eligible: H 24 h / H 72 h held-out IS | 2.730 | 2.953 / 2.752 | +8.2% [+0.015, +0.360] / +0.8% [−0.012, +0.131] |
+| replay time | 0.73 s | 0.79 s | about the same |
+
+Verdict: **rejected.** The held-out interval score is 9% worse instead of 5% better, with a cycle CI that excludes 0 on
+the wrong side; coverage does not move toward 80%; censored definite misses triple. The per-cell point rule alone would
+pass (money point error improves in three of four money cells).
+
+Learned: forgetting member losses makes the weights chase the member that was best in the last few hours. In money
+that lowers point error but makes the point jump at each install, and the band (built from honest residuals of the old,
+smoother point) is then too narrow for the new residuals, so the interval score rises even where the point improves.
+In level, which has few resolved outcomes per cycle and most predictions voided by an install, fast forgetting leaves
+the weights on the last few outcomes and the band ends before the install far more often. Slower forgetting (72 h)
+converges to shipped v3. Equal weighting over the 400-outcome window is the better choice for this ensemble; the
+ensemble weights are not where v3's error comes from. All seven backlog items have now been tried once; none passed the
+standing rule. Where the error is: money 1-3h and >3h (late misses, point error 0.5-1.3 in log units, i.e. off by a
+factor of 1.6-3.5), and the short NeuroFlux install cycles. Candidate next steps, each needing its own pre-registration:
+(1) the money-only `llt` member from the 2026-12-11 run (the point gain there came with a smaller band penalty than here);
+(2) for money, condition on the install schedule: an ETA that lands after the next expected install is mostly voided,
+so the band could be cut at the expected install time and the prediction marked "after install" instead.
