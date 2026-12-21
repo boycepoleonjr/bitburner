@@ -1365,3 +1365,73 @@ needed >= 60 level rows made after 2026-12-18 13:02 UTC and now has 157 (hacking
 - Acceptance: the standing rule on the primary rows (all kinds), and censored definite misses do not rise by more than
   2 points. A level-only gain that misses the overall bar is reported as such (for the owner's call on (i)), not
   accepted.
+
+### Baseline backtest (shipped v3 `DEFAULTS`, 2026-12-21 snapshot; 95% block-bootstrap CIs)
+CIs resample install cycles where a window has >= 2 of them, else cycle x UTC day blocks (primary: 4 day blocks).
+| window | n | cycles | v2 coverage [CI] | v3 coverage [CI] | v2 IS | v3 IS [CI] | v2 median log err | v3 median log err [CI] | paired v3 − v2 IS [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| primary (made > 12-18 13:02; day blocks) | 404 | 1 | 0.696 [0.62, 0.79] | 0.772 [0.67, 0.85] | 0.72 | 1.17 [0.65, 1.56] | 0.048 | 0.079 [0.01, 0.19] | +0.45 [+0.24, +0.60] |
+| 12-20 run's primary (made ≥ 12-15 03:55) | 1,043 | 2 | 0.708 [0.70, 0.71] | 0.820 [0.80, 0.86] | 1.43 | 1.41 [1.32, 1.57] | 0.094 | 0.075 [0.05, 0.11] | −0.02 [−0.20, +0.07] |
+| median split held-out (made ≥ 12-15 12:19) | 955 | 2 | 0.736 [0.70, 0.82] | 0.820 [0.80, 0.88] | 1.22 | 1.34 [1.32, 1.40] | 0.083 | 0.061 [0.02, 0.11] | +0.13 [+0.07, +0.27] |
+| earlier half (made < 12-15 12:19) | 809 | 16 | 0.606 [0.51, 0.67] | 0.703 [0.56, 0.84] | 3.86 | 4.20 [2.96, 5.62] | 0.434 | 0.395 [0.18, 0.60] | +0.35 [−1.43, +1.99] |
+| whole snapshot | 1,764 | 17 | 0.676 [0.61, 0.70] | 0.766 [0.62, 0.84] | 2.43 | 2.66 [1.71, 5.16] | 0.139 | 0.166 [0.07, 0.52] | +0.23 [−0.81, +1.56] |
+
+Same window as the 2026-12-20 log's primary (made ≥ 12-15 03:55, now 1,043 rows instead of 762): v3 coverage 0.871 →
+0.820, interval score 1.42 → 1.41, median log error 0.037 → 0.075. Primary v3 cells with n >= 30 outside 70-90%: money
+>3h 0.558 (n 52, all late), rep 1-3h 0.944 (n 36); level >3h sits at 0.705 (n 149, late 30%). Censored definite misses:
+no primary row was voided (no install since 12-17); median split v2 22.3%, v3 6.3%. Replay of 2,563 predictions: 1.1 s.
+`node scripts/predictor-backtest.js` (tuning = made before 12-15 12:19) picks `pointMode median, halfLifeH 72, gamma
+0.03, track 0.02, batchAci`; held-out IS 1.74 against 1.345 for shipped `DEFAULTS` (+29%). Eleventh snapshot in a row
+with a different grid pick, and it loses held-out again: `DEFAULTS` stay. Reported only (`ens_cycle`, useCycle on, scores
+1.268 held-out, −5.7%; experiment (d) covered that idea on 2026-11-27 and was rejected).
+
+Shipped v3 is worse than v2's logged band on the fresh rows: paired IS +0.45 [+0.24, +0.60], and +0.13 [+0.07, +0.27] on
+the median split. Almost all of it is level >3h: v2 point error 0.115 vs v3 0.327 (median split 0.142 vs 0.308), v2 band
+width 0.47 vs v3 1.27 (log units), IS 0.65 vs 1.69, contributing +0.38 of the +0.45. v3 wins on money (median split IS
+2.38 vs 2.98) and on short rep cells; it is wider than v2 on rep >3h (0.20 vs 0.04) where v2 covers only 49%.
+
+### Result
+No tuning (frozen). The scratch copy with no member attached reproduced shipped v3 exactly (0 differing predictions of
+2,563). `pw` was attached to 480 of 508 level predictions (26 had fewer than 4 points, 2 spanned < 30 min). Fitted slopes
+b: median 0.20 (10-90%: 0.17-0.32), as on 12-18. The ensemble gave `pw` + `pw~` a mean weight of 0.53 on primary level
+rows.
+
+| primary (made > 12-18 13:02) | v3 | v3 + frozen `pw` | change |
+|---|---|---|---|
+| interval score | 1.165 | 1.118 | −4.0%, paired CI cycle x day (4 blocks) [−0.144, +0.084]; cycle bootstrap impossible (1 cycle) |
+| coverage | 0.772 | 0.723 | −0.049, away from 80% |
+| early / late | 0.000 / 0.228 | 0.000 / 0.277 | more late misses |
+| median log error, overall | 0.079 | 0.176 | worse (level rows dominate the median) |
+| level rows (n 157): IS, coverage, median err | 1.655, 0.720, 0.315 | 1.528, 0.599, 0.323 | IS −7.7%, day-block CI [−0.321, +0.328] (3 blocks); coverage −12 points |
+| level >3h (n 149): coverage, IS, median err | 0.705, 1.69, 0.327 | 0.577, 1.56, 0.330 | IS −7.6%, err +1% (rule holds), late 30% → 42% |
+| money cells | — | — | identical |
+| rep 1-3h (n 36): coverage, IS | 0.944, 0.050 | 0.917, 0.076 | IS +52% (tiny absolute), error unchanged; other rep cells within 0.001 |
+| censored definite misses | none voided | none voided | — (median split: 6.3% → 6.3%) |
+| new since the 12-20 run (made > 12-20 13:05, n 74) | 0.293 | 0.264 | −9.9%, day-block CI [−0.091, +0.023] (2 blocks); level n 14 |
+| median split (made ≥ 12-15 12:19), IS / coverage | 1.345 / 0.820 | 1.305 / 0.781 | −3.0%; cycle CI [−0.041, −0.038] (2 blocks), day CI [−0.115, +0.035] |
+| earlier half, IS | 4.203 | 4.200 | −0.1% |
+| replay time | 1.15 s | 1.08 s | about the same |
+
+Raw member accuracy on primary level rows (n 157, median |log error|): `pw` 0.453 (median ln(actual / pw) +0.448), base
+median 0.131, v3 point 0.315, candidate point 0.323. The power law ran early by a factor of about 1.57: hacking level sat
+at 543-544 for two days before reaching 548 (2026-12-20 17:21-17:53 UTC), so the cycle's whole-cycle slope promised
+faster growth than happened.
+
+Verdict: **rejected**; the confirmation failed. Overall interval score −4.0% (below 5%) with a CI that includes 0,
+coverage moves away from 80% (0.772 → 0.723), and on the level rows it was built for, the raw member is 3.5 times as
+far off as the plain base median. The point rule holds (level >3h +1%) and censored misses are unchanged. The 12-18 /
+12-20 level gains (−17% to −25%) do not carry to fresh rows; the caveat stands that the primary level rows are one target
+in one cycle.
+
+Learned: three power-law runs, and the member's bias flips with the regime (12-18: early +0.15 on a cycle whose level
+kept rising; now early +0.45 on a plateau). A single extrapolated growth curve cannot see plateaus, and level >3h ETAs in
+BN11 are plateau-dominated. The stronger signal in this snapshot is in the baseline, not the candidate: on level >3h v2's
+logged point is 2-3 times as accurate as v3's (0.115 vs 0.327 fresh; 0.142 vs 0.308 median split) and its band is a
+third as wide, so v3 loses to v2 on interval score on recent rows (+0.45 fresh, +0.13 median split). v2 is already a v3
+ensemble member; it is not being weighted up in level >3h, probably because its prequential loss carries older cycles
+(441 outcomes in the cell, maxObs window). Next candidates, each frozen and pre-registered: (1) a kind-scoped re-test of
+backlog (a) for level only: v2's point on level >3h with v3's conformal band refitted on residuals of that point
+(11-16's (a) predates the BN11 regime and was scored on all kinds); (2) a shorter member-loss memory for level cells
+only (experiment (g) used one forgetting factor for every kind); (3) the rep alphaMax test from the 2026-12-20 entry
+(rep 1-3h and 20-60m still over-cover: 0.94-0.98 held-out, live 0.92-0.94). Follow-up (i), a kind-scoped acceptance
+rule, still needs the owner's call; (1) and (2) would be judged under it if granted.
