@@ -11,11 +11,11 @@ Autonomous Bitburner agent (see Vision and Mission below; README.md has the arch
 
 <!-- conventions:begin agents-core -->
 
-## Shared rules (conventions v1.10.0)
+## Shared rules (conventions v1.11.0)
 
 - Read this file, the README, `package.json` or equivalent, and `.github/workflows/` before changing code. Use the repo's real commands.
 - One branch per task (`<type>/<slug>`), Conventional Commits, minimal diffs: no refactors or unrelated edits in a fix PR.
-- Open the PR non-draft (ready for review) so AI reviews run on every push. Run every command below and keep CI green before each push. Never merge.
+- Open the PR non-draft (ready for review) so the Claude review runs on every push. Run every command below and keep CI green before each push. Never merge.
 - PR description follows `.github/pull_request_template.md`: what, why, every command run with its real pass/fail, risk, and decisions needed.
 - Bug fixes add regression tests for every path of the fix (empty, invalid, valid input, and any guard you add), not just the reported repro. See `.claude/skills/fix-with-regression-tests`.
 - Files managed by conventions sync are tested upstream in boycepoleonjr/conventions; sync-only PRs should not be asked to add repo-level tests for them.
@@ -26,7 +26,7 @@ Autonomous Bitburner agent (see Vision and Mission below; README.md has the arch
 - Never commit secrets, real customer data or `.env` files. Use synthetic data in tests and fixtures.
 - Deploy secrets (cloud tokens, account ids) live only in GitHub Environments restricted to specific branches (plus required reviewers where the plan allows), never as repository or organization secrets. Every job that reads them declares `environment:`; a new deploy branch is added to the environment's branch rule by an owner first; never reference them from `pull_request_target` or at workflow level.
 - CI cost (STANDARD CI-8): heavy `pull_request` jobs (build, e2e, deploy previews) skip draft PRs with `if: github.event.pull_request.draft == false` and the workflow lists `ready_for_review` in its `pull_request` types; every `pull_request` workflow sets `concurrency` per workflow and PR number, with `cancel-in-progress` for PR runs only. Never rename a job or check that branch protection requires.
-- Standard: https://github.com/boycepoleonjr/conventions/blob/v1.10.0/STANDARD.md
+- Standard: https://github.com/boycepoleonjr/conventions/blob/v1.11.0/STANDARD.md
 
 <!-- conventions:end agents-core -->
 
@@ -34,7 +34,7 @@ Autonomous Bitburner agent (see Vision and Mission below; README.md has the arch
 
 ## Review guidelines
 
-For AI reviewers (Codex, Claude, Cursor) and people. Report real defects with a concrete failing scenario. Skip style nits that lint already covers.
+For the Claude reviewer and people. Report real defects with a concrete failing scenario. Skip style nits that lint already covers.
 
 Treat as P1 (blocking):
 
