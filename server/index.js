@@ -12,6 +12,7 @@ import { checkDrift, driftAttention } from "./drift.js";
 import { backup } from "./backup.js";
 import { importSave } from "./cdp.js";
 import * as C from "./config.js";
+import { rejectPendingFor } from "./pending.js";
 import { ROOT, PORT, HOST, loadToken } from "./config.js";
 import { createState } from "./state.js";
 import { createNotifier } from "./notify.js";
@@ -35,7 +36,7 @@ export function remote(method, params = {}) {
     if (!game) return rej(new Error("game not connected (enable Remote API in Bitburner options)"));
     const id = ++rid;
     const timer = setTimeout(() => { pending.delete(id); rej(new Error(`remote ${method} timeout`)); }, 30000);
-    pending.set(id, { res, rej, timer });
+    pending.set(id, { res, rej, timer, sock: game });
     game.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
   });
 }
@@ -54,7 +55,7 @@ export function rpc(op, args = {}, timeoutMs = 130000) {
     if (!rpcSock) return rej(new Error("agent/rpc.js not connected (run it in-game: `run agent/rpc.js`)"));
     const id = ++qid;
     const timer = setTimeout(() => { rpcPending.delete(id); rej(new Error(`rpc ${op} timeout`)); }, timeoutMs);
-    rpcPending.set(id, { res, rej, timer });
+    rpcPending.set(id, { res, rej, timer, sock: rpcSock });
     rpcSock.send(JSON.stringify({ id, op, ...args }));
   });
 }
@@ -167,12 +168,12 @@ server.on("upgrade", (req, sock, head) => {
       rpcSock = ws; log("rpc bridge connected");
       checkin.onRpcUp().catch((e) => log("checkin onRpcUp:", e.message));
       ws.on("message", (d) => { let m; try { m = JSON.parse(d); } catch { return; } const p = rpcPending.get(m.id); if (!p) return; rpcPending.delete(m.id); clearTimeout(p.timer); p.res(m); });
-      ws.on("close", () => { if (rpcSock === ws) { rpcSock = null; checkin.onRpcDown(); } log("rpc bridge disconnected"); });
+      ws.on("close", () => { if (rpcSock === ws) { rpcSock = null; checkin.onRpcDown(); } rejectPendingFor(rpcPending, ws, "agent/rpc.js"); log("rpc bridge disconnected"); });
     } else {
       game = ws; onGameConnect();
       if (rpcSock) checkin.onRpcUp().catch((e) => log("checkin onRpcUp:", e.message));
       ws.on("message", onGameMessage);
-      ws.on("close", () => { if (game === ws) { game = null; checkin.onRpcDown(); } log("game disconnected"); });
+      ws.on("close", () => { if (game === ws) { game = null; checkin.onRpcDown(); } rejectPendingFor(pending, ws, "game"); log("game disconnected"); });
     }
   });
 });
