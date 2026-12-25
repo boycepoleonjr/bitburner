@@ -11,6 +11,22 @@ Optional environment variables:
 - `BB_BACKUP_DIR`: e.g. `~/Documents/Bitburner/MySaves`.
 - `BB_BACKUP_MIN`: backup interval in minutes, default 60; 0 turns backups off.
 
+### Or run it in Docker (Windows PC with Docker Desktop)
+`deploy/local/` runs the same server in a container, published on 127.0.0.1:12525 only, restarting with Docker.
+Backups and state go to a host folder (`BB_DATA_DIR`), outside any checkout. Spec: `docs/specs/2026-12-24-local-docker.md`.
+```powershell
+$env:BB_DATA_DIR = "$HOME\BitburnerData"
+New-Item -ItemType Directory -Force "$env:BB_DATA_DIR\backups", "$env:BB_DATA_DIR\state"
+# Once: a random token, never printed. Restrict the folder to your account.
+$b = [byte[]]::new(24); [Security.Cryptography.RandomNumberGenerator]::Fill($b)
+[IO.File]::WriteAllText("$env:BB_DATA_DIR\.bb-token", (($b | ForEach-Object { $_.ToString('x2') }) -join ''))
+docker compose -f deploy/local/compose.yaml up -d --build
+```
+The CLI on the host needs the same token: `$env:BB_TOKEN = (Get-Content "$env:BB_DATA_DIR\.bb-token" -Raw).Trim()`,
+then `npx bb status`. The in-game `agent/rpc.js` picks up a new token by itself when the game connects.
+In the game, set Options → Remote API → reconnection delay above 0 (e.g. 10 s), or the game stays disconnected after
+the container restarts. The watchdog and automatic check-ins are off in this image.
+
 ## 2. Point the game at it
 In Bitburner, open Options → Remote API:
 - Hostname: `localhost`. Port: `12525`. Leave `wss` unchecked.

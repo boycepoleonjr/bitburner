@@ -1,0 +1,17 @@
+# Local bb server for the Steam game (docs/specs/2026-12-24-local-docker.md).
+#   BB_DATA_DIR=<host folder> docker compose -f deploy/local/compose.yaml up -d --build
+# BB_DATA_DIR must hold .bb-token (created once, see docs/STEAM.md); backups/ and state/ are created as needed.
+name: bitburner
+services:
+  bb:
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+    restart: unless-stopped
+    ports:
+      # Loopback only: the game's Remote API socket is unauthenticated (test/local-docker.js guards this).
+      - "127.0.0.1:12525:12525"
+    volumes:
+      - ${BB_DATA_DIR:?set BB_DATA_DIR to the host data folder}/backups:/data/backups
+      - ${BB_DATA_DIR:?set BB_DATA_DIR to the host data folder}/state:/data/state
+      - ${BB_DATA_DIR:?set BB_DATA_DIR to the host data folder}/.bb-token:/app/.bb-token:ro
