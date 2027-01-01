@@ -53,7 +53,7 @@ npx bb pull          # mirror game files into ./game, then commit
 |---|---|
 | `game:false` | Remote API port matches BB_PORT. Server is running. Firewall allows localhost. In the Steam build, click Connect again after restarting the server. |
 | `game:true, rpc:false` | Is `agent/rpc.js` running (`ps` in the game terminal)? It waits for `agent/rpc-config.txt`, which the server pushes on connect. The tail of rpc.js shows its status. |
-| `401 bad token` | CLI and server must share the repo's `.bb-token`. Run the CLI from the repo folder. |
+| `401 bad token` | CLI and server must share the same token. Without Docker: the repo's `.bb-token`, so run the CLI from the repo folder. With Docker: set `BB_TOKEN` from `$BB_DATA_DIR\.bb-token` (see section 1). |
 | eval `exec failed` | Not enough free RAM on home for the job script. Lower `homeReserveGb`, or free RAM. |
 | checkin fails on Steam | checkin-lib's browser-only IndexedDB backup may warn outside the browser build. Folder export is no longer supported. Server-side `bb backup` is available only when a bb server is running with `BB_BACKUP_DIR` configured (the Docker setup writes to `$BB_DATA_DIR/backups`). Railway is retired; its backups stopped on 2026-12-25. |
 | Steam save location | Windows: `%APPDATA%/bitburner/`. macOS: `~/Library/Application Support/bitburner/`. Backups via `bb backup` are the portable option. |
