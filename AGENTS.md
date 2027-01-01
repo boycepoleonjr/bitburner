@@ -5,7 +5,7 @@ Canonical copy: repo root (github.com/boycepoleonjr/bitburner). `bb push` mirror
 ## Project
 Autonomous Bitburner agent (see Vision and Mission below; README.md has the architecture diagram).
 - Stack: ES-module Node (>=18, CI on Node 22 and 26; the Dockerfile runs 26) with one dependency (`ws`). `game/` is Netscript 2 JS that runs inside the game; `server/` is the bb bridge server + CLI (`npx bb`); tests are plain Node scripts in `test/` (`npm test`).
-- Hosting and deploy: Railway project `bitburner`, service `game` (Dockerfile + `deploy/`, `railway.toml`; Chromium runs the game 24/7 next to the bb server, state on the `/data` volume). Merges to main auto-deploy after CI passes. In-game code is deployed separately with `bb push`.
+- Hosting and deploy: since 2026-12-25 the game runs in Steam on the owner's Windows PC (6PRIME; the owner says they play there "for the most part", not exclusively) with the bb server next to it in Docker Desktop for Windows, not inside WSL (`deploy/local/`, docs/STEAM.md, PR 91): loopback-only port 12525, restarts with Docker, built by hand from a git checkout on that PC, data in a host folder (`BB_DATA_DIR`). No auto-deploy, no 24/7 hosting. The checkout it is built from can change, and the game's Remote API link can be down while the container is healthy: `npx bb status` (`game`, `rpc`) and the newest file in the backups folder show the real state, so check them before assuming. Railway is retired. Merging to main deploys nothing; to update the running server, rebuild the container (`docker compose -f deploy/local/compose.yaml up -d --build`). In-game code is deployed separately with `bb push`.
 - Default branch: `main` (protected; CI check `test` must pass).
 - No lint, typecheck or build step. CI also runs a syntax check of in-game scripts (`.github/scripts/check-syntax.js`).
 
@@ -84,6 +84,7 @@ Maximize long-run progress: money → augmentations → installs → destroy Bit
 In-game scripts do the work. The agent keeps them healthy, fixes what breaks, and records every decision.
 
 ## Goals (current → next)
+(Status below is as of 2026-10-05 and has not been refreshed; run `npx bb status` / `bb dashboard` for the real state.)
 History: BN1 destroyed 2026-09-26 (SF1.1). BN4 destroyed 2026-10-03 01:39 UTC (SF4.1) → entered BN5.1
 (reasoning in /data/agent-log.txt, 2026-10-03T01:39Z).
 1. NOW: BN5 is finished (w0r1d_d43m0n ready since 2026-10-05). Ship the RAM manager, aug planner + node control and
@@ -139,16 +140,17 @@ History: BN1 destroyed 2026-09-26 (SF1.1). BN4 destroyed 2026-10-03 01:39 UTC (S
   back to v2 with attention when its calibration is missing/stale/invalid; live coverage per kind|bucket in pred-calib
   liveCoverage (attention outside 70-90%). Offline backtest: scripts/predictor-backtest.js (docs/specs/predictor-v3.md).
 - agent/checkin-lib.txt — __checkin(): heartbeats, backups (hourly in-browser IndexedDB + hourly server-side to the
-  Railway /data volume), predictions, attention list, formatted report, nextMin.
-- GitHub (docs/GITHUB.md): CI (`test` check) gates merges to main and Railway deploys. The Monitor workflow (every 30 min)
-  keeps issues labelled `monitor` in sync: `incident` (game unreachable / check-ins stalled), `attention`,
+  host backup folder via the bb server, if one is running), predictions, attention list, formatted report, nextMin.
+- GitHub (docs/GITHUB.md): CI (`test` check) gates merges to main. The Monitor workflow (disabled since 2026-12-20; it only reached the retired Railway host)
+  kept issues labelled `monitor` in sync: `incident` (game unreachable / check-ins stalled), `attention`,
   `owner-decision`. Open monitor issues are a quick view of what is wrong; the workflow closes them when cleared.
 
 Backups by runtime (the MySaves folder export was retired 2026-09-29):
 | Runtime | IndexedDB (in-browser) | Server-side | MySaves export |
 |---|---|---|---|
-| Railway hosted | yes | /data/backups (hourly) | removed |
-| Local browser / Steam | yes (browser build) | only with a local bb server + BB_BACKUP_DIR | removed |
+| Steam + local Docker bb server (current) | yes (browser build only; Steam keeps its own autosave) | `$BB_DATA_DIR/backups` on the PC, hourly while the game is connected (gaps overnight) | removed |
+| Local bb server without Docker | yes (browser build) | only with BB_BACKUP_DIR | removed |
+| Railway (retired 2026-12-25) | n/a | hourly backups stopped; older copies only if they were downloaded | n/a |
 
 ## Settings (one schema, every surface)
 
@@ -171,31 +173,10 @@ so the autopilot handles purchases and installs. Where they conflict, trust the 
 PREDICTOR v2, SPEND PLAN, CHECK-IN REPORT FORMAT).
 
 ## Control paths (pick whichever is available)
-0. HOSTED (current, since 2026-09-28): the game runs 24/7 in Chromium on Railway (project bitburner, service game,
-   Dockerfile + deploy/). GUI (noVNC, basic auth): https://game-production-0b2d.up.railway.app. API: same host /api,
-   Bearer BB_TOKEN. CLI: `BB_URL=https://game-production-0b2d.up.railway.app BB_TOKEN=... npx bb status|checkin|...`.
-   In a cloud environment whose proxy injects BB_TOKEN, use BB_TOKEN_VIA_PROXY=1 instead of BB_TOKEN (Node >= 22.21).
-   Check-ins run INSIDE the container (server/checkin.js, Railway var BB_CHECKIN_AUTO=1): __checkin() on its own
-   nextMin cadence → cached in /data/state → posted to Discord (DISCORD_WEBHOOK_URL). Read the cache any time with
-   `bb report` (GET /api/report; instant, no game call). `bb checkin` still forces a fresh one.
-   Escalation: only for NEW attention (or the same attention still open after 2h), the container fires the claude.ai
-   routine "Bitburner escalation (hosted)" via its API trigger (BB_ESCALATE_ROUTINE_ID + BB_ESCALATE_TOKEN). That routine
-   has the Railway connector for diagnosis and posts its summary back via POST /api/notify. w0r1d_d43m0n READY is held
-   back until it has been open BB_READY_ESCALATE_MIN minutes (default 120, 0 = never): then the destroy is stuck or the
-   owner hasn't decided, and it escalates like other attention.
-   Drift check (BB_DRIFT_CHECK, default on): every check-in hashes the game's code files (one rpc eval) against the
-   deployed repo copy and adds attention "game code drift: N file(s) differ from deployed main <sha> (...)" until
-   someone runs `bb push` and restarts the scripts. On demand: GET /api/drift. Merges to main auto-deploy (Railway
-   GitHub App; watch paths server/ deploy/ game/ Dockerfile package*.json railway.toml).
-   Test the whole path on demand: POST /api/escalate-test (auth) fires the routine with a "[TEST]" message.
-   Watchdog (BB_WATCHDOG_MIN=10): if game/rpc is down or the rpc ping fails for 10 min it restarts Chromium (max 2
-   attempts per outage), then escalates once and only probes until recovery. /healthz = bb server liveness (no auth).
-   Read-only access for the supervisor routine: a second token (`/data/state/readonly-token`, or Railway secret `BB_READONLY_TOKEN`; never print it)
-   reaches only GET status/drift/report/settings/plan/dashboard and POST /api/ro/read|query (docs/specs/readonly-api.md).
-   Rollback: set BB_CHECKIN_AUTO=0 and BB_WATCHDOG_MIN=0, re-enable the old routine "Bitburner hourly check-in (hosted)".
-   Never delete /data/state, /data/backups or the volume.
-   Save backups: hourly, server-side, to the /data volume. Load a save: `bb import-save <save.json.gz>`.
-   Only one game instance at a time: don't open the game in a local browser while the hosted one runs.
+0. RETIRED (2026-12-25): Railway hosting (Chromium + noVNC + in-container check-ins, escalation routine, watchdog, drift
+   check, read-only token) is gone. The Railway project is deleted, its hourly backups stopped, and PR 78 was closed unmerged.
+   `server/` still contains that code (checkin.js, watchdog, escalation), but it is off: the local image sets
+   BB_CHECKIN_AUTO=0 and BB_WATCHDOG_MIN=0. Do not look for a hosted game URL or a Railway connector.
 A. HEADLESS (preferred, no browser needed; works with the browser build AND Steam):
    The owner's machine runs `npm start` (server/). The game connects to it via Remote API, and agent/rpc.js connects back.
    Agents use the CLI on that machine: `npx bb status|checkin|eval|js|read|write|note|pull|push|backup`.
@@ -206,14 +187,13 @@ B. CLAUDE IN CHROME (legacy fallback): the javascript tool in the Bitburner tab,
 ## How to work on code
 The repo is canonical. `game/` mirrors the in-game home server.
 1. `bb pull` (game → repo) before editing, in case the game changed.
-2. Edit in the repo on a branch, commit, open a PR. main is protected: CI (`npm test`) must pass, and Railway deploys
-   main only after CI passes. Put the PR on the current milestone and label it
+2. Edit in the repo on a branch, commit, open a PR. main is protected: CI (`npm test`) must pass. Put the PR on the current milestone and label it
    (autopilot/server/planner/dashboard/predictor/bug).
 3. `bb push [files]` (repo → game; never touches data/). Paths are relative to game/ (`bb push tools/goals.js`; a
    `game/` prefix is accepted). Any path that matches nothing fails the whole push with exit 1, so `bb push … && bb note …`
-   is safe. On hosted, push sends the files from the deployed container, not your checkout: merge to main, then confirm
-   the live Railway deployment's commit includes your merge before pushing (a merge-triggered deploy once shipped an
-   older commit, 2026-10-12).
+   is safe. `bb push` sends the files from the bb server's copy of the repo: the Docker image copies `game/` at build time, so
+   after merging rebuild the container before pushing, or the push ships older files (the container, not your checkout,
+   is the source).
 4. Restart the script in-game, then `bb note` what changed. (daemon: `kill daemon.js; run daemon.js`, state is kept.)
 5. `npm test` must stay green; new test/*.js files are picked up by test/run-all.js. test/helpers/game-import.js lets
    Node import in-game modules. Write the spec in docs/specs/ first (Boyce's pre-execution plan improvement: plan →
@@ -230,9 +210,7 @@ neither unless linked to the owner's computer.
 2. Read this file and the tail of /data/agent-log.txt (`bb read data/agent-log.txt`).
 3. Check-in: `npx bb checkin` (A) or eval(bb.read('agent/checkin-lib.txt')); await __checkin() (B).
    Handle r.attention, then reply with r.report plus a Notes line.
-4. HOSTED (path 0): do NOT start a send_later loop. The container schedules check-ins itself and escalates to the
-   escalation routine; just read `bb report` and act on what the escalation hands you.
-   Otherwise, start the loop: schedule the next check-in into THIS session (send_later, delay = r.nextMin) with the prompt below.
+4. Start the loop: schedule the next check-in into THIS session (send_later, delay = r.nextMin) with the prompt below.
    Old check-ins scheduled into a previous session keep firing there. Delete them (list_triggers → delete_trigger)
    so two agents don't both act.
 
