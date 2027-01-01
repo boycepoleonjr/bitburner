@@ -6,7 +6,7 @@ git clone https://github.com/boycepoleonjr/bitburner.git && cd bitburner
 npm install
 npm start            # listens on 127.0.0.1:12525, creates .bb-token
 ```
-This is the intended setup since Railway hosting was retired 2026-12-25 (owner's Windows PC, 6PRIME; the state of the migration there is unverified). Optional environment variables:
+This is the setup since Railway hosting was retired 2026-12-25: Docker Desktop on the owner's Windows PC, next to the Steam game (not WSL). If `/healthz` is ok but `game` is false, the container is fine and the game's Remote API link is down; hourly backups only happen while the game is connected. Optional environment variables:
 - `BB_PORT`: default 12525.
 - `BB_BACKUP_DIR`: e.g. `~/Documents/Bitburner/MySaves`.
 - `BB_BACKUP_MIN`: backup interval in minutes, default 60; 0 turns backups off.
