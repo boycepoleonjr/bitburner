@@ -6,7 +6,7 @@ git clone https://github.com/boycepoleonjr/bitburner.git && cd bitburner
 npm install
 npm start            # listens on 127.0.0.1:12525, creates .bb-token
 ```
-Optional environment variables:
+This is the intended setup since Railway hosting was retired 2026-12-25 (owner's Windows PC, 6PRIME; the state of the migration there is unverified). Optional environment variables:
 - `BB_PORT`: default 12525.
 - `BB_BACKUP_DIR`: e.g. `~/Documents/Bitburner/MySaves`.
 - `BB_BACKUP_MIN`: backup interval in minutes, default 60; 0 turns backups off.
@@ -55,7 +55,7 @@ npx bb pull          # mirror game files into ./game, then commit
 | `game:true, rpc:false` | Is `agent/rpc.js` running (`ps` in the game terminal)? It waits for `agent/rpc-config.txt`, which the server pushes on connect. The tail of rpc.js shows its status. |
 | `401 bad token` | CLI and server must share the repo's `.bb-token`. Run the CLI from the repo folder. |
 | eval `exec failed` | Not enough free RAM on home for the job script. Lower `homeReserveGb`, or free RAM. |
-| checkin fails on Steam | checkin-lib's browser-only IndexedDB backup may warn outside the browser build. Folder export is no longer supported. Server-side `bb backup` is available only when a bb server is running with `BB_BACKUP_DIR` configured; Railway-hosted backups are stored on its `/data` volume. |
+| checkin fails on Steam | checkin-lib's browser-only IndexedDB backup may warn outside the browser build. Folder export is no longer supported. Server-side `bb backup` is available only when a bb server is running with `BB_BACKUP_DIR` configured (the Docker setup writes to `$BB_DATA_DIR/backups`). Railway is retired; its backups stopped on 2026-12-25. |
 | Steam save location | Windows: `%APPDATA%/bitburner/`. macOS: `~/Library/Application Support/bitburner/`. Backups via `bb backup` are the portable option. |
 
 ## Security

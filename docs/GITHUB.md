@@ -7,7 +7,7 @@ What the repo uses on GitHub, and the one-time settings that only the owner can 
 | File | What it does |
 |---|---|
 | `.github/workflows/ci.yml` | `npm test` + a parse check of every in-game script (`.github/scripts/check-syntax.js`) on every PR and every push to main. Check name: `test`. |
-| `.github/workflows/monitor.yml` | Every 30 min: checks `/healthz` and the cached check-in (`/api/report`), and opens/closes issues: `incident` (game unreachable, check-ins stalled), `attention` and `owner-decision` (the latest check-in's attention items). All carry the `monitor` label; each one closes itself when the problem clears. Logic: `.github/scripts/monitor.js`, tests: `test/monitor.js`. |
+| `.github/workflows/monitor.yml` | Every 30 min, but disabled since 2026-12-20 and pointless now that the server is local (it reached the retired Railway host; it cannot reach a loopback-only port). When it ran it checked `/healthz` and the cached check-in (`/api/report`), and opened/closed issues: `incident` (game unreachable, check-ins stalled), `attention` and `owner-decision` (the latest check-in's attention items). All carry the `monitor` label; each one closes itself when the problem clears. Logic: `.github/scripts/monitor.js`, tests: `test/monitor.js`. |
 | `.github/workflows/release.yml` | Push a tag (`bn4.2-destroyed`, `v2026.10.12`) or run it from the Actions tab: publishes a release with notes generated from merged PRs (`.github/release.yml` groups them by label). |
 | `.github/workflows/repo-setup.yml` | Creates/updates the labels in `.github/labels.json` and milestones in `.github/milestones.json` (never deletes). Runs when either file changes on main, or by hand. |
 | `.github/workflows/claude-review.yml` | Claude reviews every non-draft PR (bugs, AGENTS.md rules, security, missing tests). Skipped until a Claude secret is set. |
@@ -23,12 +23,10 @@ Do these after the PR that adds the files above is merged.
 1. **Ruleset for main**: Settings → Rules → Rulesets → New ruleset → **Import a ruleset** → `.github/rulesets/main.json`.
    It blocks deleting and force-pushing main and requires a PR whose `test` check passed. Admins can merge a PR
    past the requirements in an emergency, but nobody pushes to main directly; agents work on a branch and open a PR.
-2. **Railway: Wait for CI**: Railway → project bitburner → service game → Settings → Source → turn on **Wait for CI**
-   (it appears once `ci.yml` is on main). Then a main commit deploys only after CI passes; a failed run skips the deploy.
-   If the toggle is missing, accept the Railway GitHub App's updated permissions at https://github.com/settings/installations.
-3. **Monitor secret**: Settings → Secrets and variables → Actions → New repository secret `BB_TOKEN` (same value as the
-   Railway variable). Without it the monitor only checks `/healthz`. Optional variable `BB_URL` if the host changes.
-   Then Actions → Monitor → Run workflow once to check it works.
+2. **Deploys**: none. Railway is retired (2026-12-25); the bb server runs in Docker on the owner's PC (docs/STEAM.md), so
+   merging to main deploys nothing. Rebuild the container by hand to pick up a merge.
+3. **Monitor secret**: not needed. The Monitor workflow is disabled; the server only listens on 127.0.0.1, which GitHub's
+   runners cannot reach. Re-enable it only if the server is ever exposed again (`BB_TOKEN` secret, optional `BB_URL` variable).
 4. **Secret scanning**: Settings → Advanced Security → make sure **Secret Protection** and **Push protection** are
    enabled (free on public repos). A full-history grep for common token patterns found nothing on 2026-10-07.
 5. **Dependabot**: Settings → Advanced Security → enable **Dependabot alerts** and **Dependabot security updates**.
